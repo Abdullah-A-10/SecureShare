@@ -1,0 +1,255 @@
+import hashlib
+import os
+import struct
+import pytest
+from conftest import make_user, promote
+from app.config import settings
+from app.security import encrypt_file, decrypt_stream, DecryptionError, safe_filename
+
+MB = 1024 * 1024
+
+
+def upload(client, headers, data=b"hello secureshare", name="note.txt"):
+    r = client.post("/files/upload", headers=headers, files={"file": (name, data, "text/plain")})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+# ---------------- auth ----------------
+def test_register_login_me(client, alice):
+    r = client.get("/auth/me", headers=alice)
+    assert r.status_code == 200 and r.json()["username"] == "alice" and r.json()["role"] == "user"
+    assert "password" not in r.text
+
+
+def test_duplicate_register_rejected(client, alice):
+    r = client.post("/auth/register", json={"username": "Alice", "email": "x@example.com", "password": "password123"})
+    assert r.status_code == 400
+
+
+def test_weak_input_rejected(client):
+    assert client.post("/auth/register", json={"username": "ab", "email": "a@b.com", "password": "password123"}).status_code == 422
+    assert client.post("/auth/register", json={"username": "okname", "email": "bad", "password": "password123"}).status_code == 422
+    assert client.post("/auth/register", json={"username": "okname", "email": "a@b.com", "password": "short"}).status_code == 422
+
+
+def test_bad_login_and_throttle(client, alice):
+    for _ in range(5):
+        assert client.post("/auth/login", json={"username": "alice", "password": "wrong-pass"}).status_code == 401
+    # Even the correct password is blocked while throttled
+    assert client.post("/auth/login", json={"username": "alice", "password": "password123"}).status_code == 429
+
+
+def test_unknown_user_login(client):
+    assert client.post("/auth/login", json={"username": "nobody", "password": "whatever123"}).status_code == 401
+
+
+def test_auth_required(client):
+    assert client.get("/files").status_code == 401
+    assert client.get("/files", headers={"Authorization": "Bearer garbage"}).status_code == 401
+
+
+# ---------------- upload / download ----------------
+def test_upload_download_roundtrip_and_hash(client, alice):
+    data = os.urandom(3 * MB + 123)  # spans several encryption segments
+    rec = upload(client, alice, data, "big.bin")
+    assert rec["size"] == len(data) and rec["sha256"] == hashlib.sha256(data).hexdigest()
+    r = client.get(f"/files/{rec['id']}", headers=alice)
+    assert r.status_code == 200 and r.content == data
+    assert r.headers["x-content-sha256"] == rec["sha256"]
+
+
+def test_stored_file_is_encrypted(client, alice):
+    marker = b"PLAINTEXT-MARKER-" * 50
+    rec = upload(client, alice, marker, "m.txt")
+    stored = [f for f in os.listdir(settings.upload_dir)]
+    blob = b"".join(open(os.path.join(settings.upload_dir, f), "rb").read() for f in stored)
+    assert b"PLAINTEXT-MARKER" not in blob
+    assert client.get(f"/files/{rec['id']}", headers=alice).content == marker
+
+
+def test_size_limit(client, alice):
+    r = client.post("/files/upload", headers=alice, files={"file": ("big.bin", b"x" * (6 * MB))})
+    assert r.status_code == 413
+    assert os.listdir(settings.TEMP_DIR) == []  # temp file cleaned up
+
+
+def test_empty_file_rejected(client, alice):
+    r = client.post("/files/upload", headers=alice, files={"file": ("e.txt", b"")})
+    assert r.status_code == 400
+
+
+def test_filename_sanitised(client, alice):
+    rec = upload(client, alice, b"x", "../../etc/passwd")
+    assert rec["original_name"] == "passwd"
+    assert safe_filename("..\\..\\evil.exe") == "evil.exe"
+    assert safe_filename("") == "file"
+
+
+# ---------------- access control / sharing ----------------
+def test_other_user_cannot_access(client, alice, bob):
+    rec = upload(client, alice, b"private")
+    assert client.get(f"/files/{rec['id']}", headers=bob).status_code == 404
+    assert client.delete(f"/files/{rec['id']}", headers=bob).status_code == 404
+    assert rec["id"] not in [f["id"] for f in client.get("/files", headers=bob).json()]
+
+
+def test_share_download_revoke(client, alice, bob, carol):
+    rec = upload(client, alice, b"shared secret")
+    r = client.post(f"/shares?file_id={rec['id']}", headers=alice, json={"shared_with_username": "bob"})
+    assert r.status_code == 201
+    share_id = r.json()["id"]
+    # duplicate
+    assert client.post(f"/shares?file_id={rec['id']}", headers=alice, json={"shared_with_username": "bob"}).status_code == 409
+    # bob can see + download, but not delete or re-share
+    assert rec["id"] in [f["id"] for f in client.get("/files", headers=bob).json()]
+    assert client.get(f"/files/{rec['id']}", headers=bob).content == b"shared secret"
+    assert client.delete(f"/files/{rec['id']}", headers=bob).status_code == 403
+    assert client.post(f"/shares?file_id={rec['id']}", headers=bob, json={"shared_with_username": "carol"}).status_code == 404
+    # carol still has nothing
+    assert client.get(f"/files/{rec['id']}", headers=carol).status_code == 404
+    # bob can't revoke alice's share; alice can
+    assert client.delete(f"/shares/{share_id}", headers=bob).status_code == 404
+    assert client.delete(f"/shares/{share_id}", headers=alice).status_code == 200
+    assert client.get(f"/files/{rec['id']}", headers=bob).status_code == 404
+
+
+def test_share_without_download_permission(client, alice, bob):
+    rec = upload(client, alice, b"view only")
+    client.post(f"/shares?file_id={rec['id']}", headers=alice, json={"shared_with_username": "bob", "can_download": False})
+    assert client.get(f"/files/{rec['id']}", headers=bob).status_code == 404
+
+
+def test_share_errors(client, alice):
+    rec = upload(client, alice, b"x")
+    assert client.post(f"/shares?file_id={rec['id']}", headers=alice, json={"shared_with_username": "ghost"}).status_code == 404
+    assert client.post(f"/shares?file_id={rec['id']}", headers=alice, json={"shared_with_username": "alice"}).status_code == 400
+    assert client.post("/shares?file_id=nope", headers=alice, json={"shared_with_username": "bob"}).status_code == 404
+
+
+def test_delete_removes_ciphertext(client, alice):
+    rec = upload(client, alice, b"to delete")
+    before = set(os.listdir(settings.upload_dir))
+    assert client.delete(f"/files/{rec['id']}", headers=alice).status_code == 200
+    assert len(set(os.listdir(settings.upload_dir))) == len(before) - 1
+    assert client.get(f"/files/{rec['id']}", headers=alice).status_code == 404
+
+
+# ---------------- chunked upload ----------------
+def init_chunked(client, h, data, **kw):
+    cs = settings.chunk_size_bytes
+    body = {"original_name": "chunked.bin", "total_size": len(data), "total_chunks": -(-len(data) // cs),
+            "sha256_expected": hashlib.sha256(data).hexdigest()}
+    body.update(kw)
+    return client.post("/files/upload/init", headers=h, json=body)
+
+
+def send_chunk(client, h, sid, data, i):
+    cs = settings.chunk_size_bytes
+    return client.post(f"/files/upload/{sid}/chunk", headers=h, data={"index": str(i)},
+                       files={"chunk": ("c", data[i * cs:(i + 1) * cs])})
+
+
+def test_chunked_out_of_order_resume_and_uneven(client, alice):
+    data = os.urandom(2 * MB + 4321)  # 3 chunks, last one short
+    r = init_chunked(client, alice, data)
+    assert r.status_code == 200
+    sid = r.json()["session_id"]
+    # out of order, with a repeat
+    assert send_chunk(client, alice, sid, data, 2).status_code == 200
+    assert send_chunk(client, alice, sid, data, 0).status_code == 200
+    assert send_chunk(client, alice, sid, data, 0).status_code == 200
+    st = client.get(f"/files/upload/{sid}/status", headers=alice).json()
+    assert st["received_indices"] == [0, 2] and st["received_chunks"] == 2
+    # completing early must fail and name the missing chunk
+    r = client.post(f"/files/upload/{sid}/complete", headers=alice)
+    assert r.status_code == 400 and "[1]" in r.text
+    assert send_chunk(client, alice, sid, data, 1).status_code == 200
+    r = client.post(f"/files/upload/{sid}/complete", headers=alice)
+    assert r.status_code == 201, r.text
+    rec = r.json()
+    assert rec["sha256"] == hashlib.sha256(data).hexdigest()
+    assert client.get(f"/files/{rec['id']}", headers=alice).content == data
+    # session is gone
+    assert client.get(f"/files/upload/{sid}/status", headers=alice).status_code == 404
+
+
+def test_chunked_checksum_mismatch(client, alice):
+    data = os.urandom(MB + 10)
+    sid = init_chunked(client, alice, data, sha256_expected="0" * 64).json()["session_id"]
+    send_chunk(client, alice, sid, data, 0)
+    send_chunk(client, alice, sid, data, 1)
+    r = client.post(f"/files/upload/{sid}/complete", headers=alice)
+    assert r.status_code == 400 and "Checksum" in r.text
+
+
+def test_chunked_validation(client, alice, bob):
+    data = os.urandom(MB + 10)
+    assert init_chunked(client, alice, data, total_chunks=7).status_code == 400   # wrong chunk count
+    assert init_chunked(client, alice, b"x" * (6 * MB)).status_code == 413        # too big
+    sid = init_chunked(client, alice, data).json()["session_id"]
+    assert send_chunk(client, alice, sid, data, 5).status_code == 400             # bad index
+    wrong = client.post(f"/files/upload/{sid}/chunk", headers=alice, data={"index": "0"}, files={"chunk": ("c", b"short")})
+    assert wrong.status_code == 400                                               # wrong length
+    assert send_chunk(client, bob, sid, data, 0).status_code == 404               # someone else's session
+    assert client.delete(f"/files/upload/{sid}", headers=alice).status_code == 200
+
+
+# ---------------- encryption layer ----------------
+def test_tamper_and_truncation_detected(tmp_path):
+    src, enc = tmp_path / "p", tmp_path / "e"
+    src.write_bytes(os.urandom(2 * MB + 5))
+    encrypt_file(str(src), str(enc))
+    assert b"".join(decrypt_stream(str(enc))) == src.read_bytes()
+
+    good = enc.read_bytes()
+    flipped = bytearray(good); flipped[100] ^= 1
+    enc.write_bytes(bytes(flipped))
+    with pytest.raises(DecryptionError):
+        list(decrypt_stream(str(enc)))
+
+    # cut off the final segment at a clean boundary -> must be caught via the "last" flag
+    seg1_len = 4 + 5 + 12 + MB + 16
+    enc.write_bytes(good[:seg1_len])
+    with pytest.raises(DecryptionError):
+        list(decrypt_stream(str(enc)))
+
+
+def test_encrypt_exact_multiple_and_tiny(tmp_path):
+    for size in (1, MB, 2 * MB):
+        src, enc = tmp_path / "p", tmp_path / "e"
+        data = os.urandom(size)
+        src.write_bytes(data)
+        encrypt_file(str(src), str(enc))
+        assert b"".join(decrypt_stream(str(enc))) == data
+
+
+# ---------------- admin + audit ----------------
+def test_admin_rbac_and_audit(client, alice, bob):
+    assert client.get("/admin/users", headers=bob).status_code == 403
+    assert client.get("/admin/transfers", headers=bob).status_code == 403
+    carol_h = make_user(client, "dave")
+    promote("dave")
+    users = client.get("/admin/users", headers=carol_h).json()
+    bob_id = next(u["id"] for u in users if u["username"] == "bob")
+    # admin can't demote self
+    dave_id = next(u["id"] for u in users if u["username"] == "dave")
+    assert client.patch(f"/admin/users/{dave_id}", headers=carol_h, json={"is_active": False}).status_code == 400
+    # audit trail exists for alice
+    t = client.get("/transfers", headers=alice).json()
+    actions = {x["action"] for x in t}
+    assert {"register", "login", "upload"} <= actions
+    # disabling bob locks him out immediately even with a valid token
+    assert client.patch(f"/admin/users/{bob_id}", headers=carol_h, json={"is_active": False}).status_code == 200
+    assert client.get("/auth/me", headers=bob).status_code == 401
+    assert client.patch(f"/admin/users/{bob_id}", headers=carol_h, json={"is_active": True}).status_code == 200
+    assert client.get("/auth/me", headers=bob).status_code == 200
+
+
+def test_public_config_and_usernames(client, alice, bob):
+    cfg = client.get("/config").json()
+    assert cfg["chunk_size"] == settings.chunk_size_bytes and cfg["max_file_size"] == settings.max_file_size_bytes
+    rec = upload(client, alice, b"names")
+    assert rec["owner_username"] == "alice"
+    sh = client.post(f"/shares?file_id={rec['id']}", headers=alice, json={"shared_with_username": "bob"}).json()
+    assert sh["shared_with_username"] == "bob"

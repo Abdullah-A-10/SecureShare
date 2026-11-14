@@ -1,0 +1,11 @@
+# Tested together on Python 3.13 (should also work on 3.11+)
+fastapi==0.162.7
+uvicorn[standard]==0.54.0
+sqlalchemy==2.1.8
+pydantic==2.14.3
+pydantic-settings==2.16.3
+pyjwt==2.15.1
+argon2-cffi==25.1.0
+python-multipart==0.0.33
+cryptography==50.0.2
+email-validator==2.3.0
