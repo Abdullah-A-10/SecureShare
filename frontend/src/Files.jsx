@@ -1,27 +1,49 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api.js";
-import { fmtSize, fmtDate } from "./util.js";
+import { fmtSize, fmtDate, timeAgo, fileKind, KINDS, ACTION_LABEL, ACTION_ICON, prettyDetail } from "./util.js";
+import { Icon, Avatar, AvatarStack, Segments, Toggle, CopyButton, EmptyState, toast, askConfirm } from "./ui.jsx";
+
+const STEPS = [
+  ["Fingerprint", "SHA-256 in your browser"],
+  ["Send", "Chunks, resumable"],
+  ["Verify and encrypt", "AES-256-GCM"],
+  ["Stored", "Sealed on the server"],
+];
+const STAGE_INDEX = { queued: -1, hashing: 0, sending: 1, sealing: 2, done: 4 };
 
 export default function Files({ me }) {
   const [files, setFiles] = useState([]);
   const [shares, setShares] = useState([]);
-  const [filter, setFilter] = useState("all"); // all | mine | shared
-  const [uploads, setUploads] = useState([]);
-  const [busy, setBusy] = useState({}); // fileId -> download progress or "deleting"
-  const [shareFor, setShareFor] = useState(null);
-  const [notice, setNotice] = useState(null); // {type, text}
+  const [transfers, setTransfers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState("all");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("new");
+  const [view, setView] = useState(() => {
+    try {
+      return localStorage.getItem("fileview") || "list";
+    } catch {
+      return "list";
+    }
+  });
+  const [uploads, setUploads] = useState([]);
+  const [busy, setBusy] = useState({});
+  const [openId, setOpenId] = useState(null);
+  const [verified, setVerified] = useState(() => new Set());
   const [dragging, setDragging] = useState(false);
-  const uploadStates = useRef({}); // upload id -> resumable state (session id etc.)
+  const uploadStates = useRef({});
   const inputRef = useRef();
+  const searchRef = useRef();
+  const dragDepth = useRef(0);
 
   const reload = useCallback(async () => {
     try {
-      const [f, s] = await Promise.all([api.listFiles(), api.listShares()]);
+      const [f, s, t] = await Promise.all([api.listFiles(), api.listShares(), api.myTransfers()]);
       setFiles(f);
       setShares(s);
+      setTransfers(t);
     } catch (e) {
-      setNotice({ type: "error", text: e.message });
+      toast.err(e.message);
     } finally {
       setLoading(false);
     }
@@ -31,21 +53,43 @@ export default function Files({ me }) {
     reload();
   }, [reload]);
 
+  useEffect(() => {
+    const onKey = (e) => {
+      const typing = /input|textarea|select/i.test(e.target.tagName);
+      if (e.key === "/" && !typing) {
+        e.preventDefault();
+        searchRef.current && searchRef.current.focus();
+      }
+      if (e.key === "Escape" && !typing) setOpenId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  function chooseView(v) {
+    setView(v);
+    try {
+      localStorage.setItem("fileview", v);
+    } catch {}
+  }
+
   // ---------- uploads ----------
   function patchUpload(id, patch) {
     setUploads((list) => list.map((u) => (u.id === id ? { ...u, ...patch } : u)));
   }
 
   async function runUpload(item) {
-    patchUpload(item.id, { status: "uploading", error: "" });
+    patchUpload(item.id, { failed: false, error: "", stage: item.stage === "queued" ? "hashing" : item.stage });
     try {
-      await api.uploadFile(item.file, uploadStates.current[item.id], (p) => patchUpload(item.id, { progress: p }));
-      patchUpload(item.id, { status: "done", progress: 1 });
+      await api.uploadFile(item.file, uploadStates.current[item.id], (p) =>
+        patchUpload(item.id, { stage: p.stage, have: p.have, total: p.total, noHash: p.noHash })
+      );
+      toast.ok(`${item.file.name} is uploaded and encrypted`);
       delete uploadStates.current[item.id];
       reload();
-      setTimeout(() => setUploads((l) => l.filter((u) => u.id !== item.id)), 4000);
+      setTimeout(() => setUploads((l) => l.filter((u) => u.id !== item.id)), 5000);
     } catch (e) {
-      patchUpload(item.id, { status: "failed", error: e.message });
+      patchUpload(item.id, { failed: true, error: e.message });
     }
   }
 
@@ -53,13 +97,14 @@ export default function Files({ me }) {
     const items = [...fileList].map((file) => ({
       id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()),
       file,
-      progress: 0,
-      status: "queued",
+      stage: "queued",
+      have: [],
+      total: 0,
+      failed: false,
       error: "",
     }));
     items.forEach((it) => (uploadStates.current[it.id] = {}));
     setUploads((l) => [...l, ...items]);
-    // upload one after another to keep the server and the browser calm
     (async () => {
       for (const it of items) await runUpload(it);
     })();
@@ -75,17 +120,13 @@ export default function Files({ me }) {
   // ---------- file actions ----------
   async function download(f) {
     setBusy((b) => ({ ...b, [f.id]: 0 }));
-    setNotice(null);
     try {
-      const { verified } = await api.downloadFile(f, (p) => setBusy((b) => ({ ...b, [f.id]: p })));
-      setNotice({
-        type: "ok",
-        text: verified
-          ? `Downloaded ${f.original_name}. SHA-256 verified ✓`
-          : `Downloaded ${f.original_name}. (Browser can't verify SHA-256 on plain HTTP; use HTTPS to enable this check.)`,
-      });
+      const { verified: ok } = await api.downloadFile(f, (p) => setBusy((b) => ({ ...b, [f.id]: p })));
+      if (ok) setVerified((s) => new Set(s).add(f.id));
+      toast.ok(ok ? `${f.original_name} downloaded. Fingerprint matches.` : `${f.original_name} downloaded. Not checked: your browser can only hash on HTTPS.`);
+      reload();
     } catch (e) {
-      setNotice({ type: "error", text: e.message });
+      toast.err(e.message);
     } finally {
       setBusy((b) => {
         const { [f.id]: _, ...rest } = b;
@@ -95,128 +136,182 @@ export default function Files({ me }) {
   }
 
   async function remove(f) {
-    if (!window.confirm(`Delete "${f.original_name}"? This can't be undone and removes access for everyone it's shared with.`)) return;
-    setBusy((b) => ({ ...b, [f.id]: "deleting" }));
+    const ok = await askConfirm({
+      title: `Delete "${f.original_name}"?`,
+      body: "This can't be undone. The encrypted file is erased and everyone it was shared with loses access.",
+      action: "Delete file",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await api.deleteFile(f.id);
+      setOpenId(null);
+      toast.ok(`${f.original_name} deleted`);
       await reload();
     } catch (e) {
-      setNotice({ type: "error", text: e.message });
-    } finally {
-      setBusy((b) => {
-        const { [f.id]: _, ...rest } = b;
-        return rest;
-      });
+      toast.err(e.message);
     }
   }
 
-  const visible = files.filter((f) => (filter === "mine" ? f.owner_id === me.id : filter === "shared" ? f.owner_id !== me.id : true));
   const sharesFor = (id) => shares.filter((s) => s.file_id === id);
 
+  const counts = useMemo(
+    () => ({
+      all: files.length,
+      mine: files.filter((f) => f.owner_id === me.id).length,
+      shared: files.filter((f) => f.owner_id !== me.id).length,
+    }),
+    [files, me.id]
+  );
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = files.filter(
+      (f) =>
+        (filter === "mine" ? f.owner_id === me.id : filter === "shared" ? f.owner_id !== me.id : true) &&
+        (!q || f.original_name.toLowerCase().includes(q) || f.owner_username.toLowerCase().includes(q))
+    );
+    const by = {
+      new: (a, b) => b.created_at.localeCompare(a.created_at),
+      old: (a, b) => a.created_at.localeCompare(b.created_at),
+      name: (a, b) => a.original_name.localeCompare(b.original_name),
+      size: (a, b) => b.size - a.size,
+    }[sort];
+    return [...list].sort(by);
+  }, [files, filter, query, sort, me.id]);
+
+  const open = files.find((f) => f.id === openId);
+
+  function rowActions(f) {
+    const mine = f.owner_id === me.id;
+    const st = busy[f.id];
+    if (typeof st === "number")
+      return <span className="dl-progress" aria-label="Downloading"><i style={{ width: `${Math.round(st * 100)}%` }} /><b>{Math.round(st * 100)}%</b></span>;
+    return (
+      <>
+        <button className="btn icon-btn" title="Download" aria-label={`Download ${f.original_name}`} onClick={(e) => { e.stopPropagation(); download(f); }}><Icon name="download" size={16} /></button>
+        {mine && <button className="btn icon-btn" title="Share" aria-label={`Share ${f.original_name}`} onClick={(e) => { e.stopPropagation(); setOpenId(f.id); }}><Icon name="share" size={16} /></button>}
+        {mine && <button className="btn icon-btn danger-icon" title="Delete" aria-label={`Delete ${f.original_name}`} onClick={(e) => { e.stopPropagation(); remove(f); }}><Icon name="trash" size={16} /></button>}
+      </>
+    );
+  }
+
   return (
-    <div>
-      <div className="page-heading">
-        <div>
-          <span className="eyebrow">YOUR SECURE LIBRARY</span>
-          <h2>Your files</h2>
-          <p>Manage your uploads and the files shared with you.</p>
+    <div
+      className="page"
+      onDragEnter={(e) => { if ([...e.dataTransfer.types].includes("Files")) { dragDepth.current++; setDragging(true); } }}
+      onDragLeave={() => { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); }}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => { e.preventDefault(); dragDepth.current = 0; setDragging(false); if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); }}
+    >
+      {dragging && (
+        <div className="dropveil" aria-hidden="true">
+          <div><Icon name="upload" size={30} /><strong>Drop to upload</strong><span>Files are encrypted as soon as they arrive</span></div>
         </div>
-      </div>
-      <div
-        className={dragging ? "drop active" : "drop"}
-        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); }}
-        onClick={() => inputRef.current.click()}
-      >
+      )}
+
+      <header className="page-head">
+        <div>
+          <h1>Files</h1>
+          <p>Upload, share and download. Everything is encrypted on the server.</p>
+        </div>
+        <button className="btn primary" onClick={() => inputRef.current.click()}><Icon name="upload" size={16} />Upload files</button>
         <input ref={inputRef} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-        <span className="drop-icon" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" />
-            <path d="M5 14.5v4A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-4" />
-          </svg>
-        </span>
-        <strong>Drop files here <span className="drop-cta">or browse</span></strong>
-        <div className="hint">Encrypted on the server with AES-256-GCM. Large files upload in resumable chunks.</div>
-      </div>
+      </header>
 
       {uploads.length > 0 && (
-        <div className="card uploads">
+        <div className="uploads">
           {uploads.map((u) => (
-            <div className="upload" key={u.id}>
-              <div className="row">
-                <span className="name">{u.file.name}</span>
-                <span className="muted">{fmtSize(u.file.size)}</span>
-                {u.status === "failed" && (
-                  <>
-                    <button className="small" onClick={() => runUpload(u)}>Resume</button>
-                    <button className="small ghost" onClick={() => cancelUpload(u)}>Cancel</button>
-                  </>
-                )}
-                {u.status === "done" && <span className="okText">Done ✓</span>}
-                {u.status === "queued" && <span className="muted">Waiting…</span>}
-              </div>
-              <div className="bar"><div style={{ width: `${Math.round(u.progress * 100)}%` }} className={u.status === "failed" ? "fill bad" : "fill"} /></div>
-              {u.error && <div className="error">{u.error}</div>}
-            </div>
+            <UploadItem key={u.id} u={u} onResume={() => runUpload(u)} onCancel={() => cancelUpload(u)} />
           ))}
         </div>
       )}
 
-      {notice && <div className={notice.type === "error" ? "error" : "success"} onClick={() => setNotice(null)}>{notice.text}</div>}
-
-      <div className="row spread files-toolbar">
-        <div className="seg">
+      <div className="toolbar">
+        <div className="search">
+          <Icon name="search" size={16} />
+          <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by file or owner" aria-label="Search files" onKeyDown={(e) => e.key === "Escape" && (setQuery(""), e.target.blur())} />
+          <kbd>/</kbd>
+        </div>
+        <div className="segctl" role="tablist" aria-label="Filter">
           {[["all", "All"], ["mine", "Mine"], ["shared", "Shared with me"]].map(([k, label]) => (
-            <button key={k} className={filter === k ? "active" : ""} onClick={() => setFilter(k)}>{label}</button>
+            <button key={k} role="tab" aria-selected={filter === k} className={filter === k ? "active" : ""} onClick={() => setFilter(k)}>
+              {label}<em>{counts[k]}</em>
+            </button>
           ))}
+        </div>
+        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort files">
+          <option value="new">Newest first</option>
+          <option value="old">Oldest first</option>
+          <option value="name">Name</option>
+          <option value="size">Largest first</option>
+        </select>
+        <div className="segctl icons" aria-label="Layout">
+          <button className={view === "list" ? "active" : ""} onClick={() => chooseView("list")} aria-label="List view" title="List view"><Icon name="list" size={16} /></button>
+          <button className={view === "grid" ? "active" : ""} onClick={() => chooseView("grid")} aria-label="Grid view" title="Grid view"><Icon name="grid" size={16} /></button>
         </div>
       </div>
 
-      <div className="card tablewrap">
-        <table>
-          <thead>
-            <tr><th>Name</th><th>Size</th><th>Owner</th><th>Added</th><th>SHA-256</th><th></th></tr>
-          </thead>
-          <tbody>
-            {loading && <tr><td colSpan="6" className="muted">Loading…</td></tr>}
-            {!loading && visible.length === 0 && <tr><td colSpan="6" className="muted">Nothing here yet.</td></tr>}
-            {visible.map((f) => {
-              const mine = f.owner_id === me.id;
-              const st = busy[f.id];
-              const sc = sharesFor(f.id).length;
-              return (
-                <tr key={f.id}>
-                  <td className="name">{f.original_name}{!mine && <span className="badge">shared</span>}{mine && sc > 0 && <span className="badge">shared with {sc}</span>}</td>
-                  <td>{fmtSize(f.size)}</td>
-                  <td>{mine ? "you" : f.owner_username}</td>
-                  <td>{fmtDate(f.created_at)}</td>
-                  <td><code title={f.sha256}>{f.sha256.slice(0, 10)}…</code></td>
-                  <td className="actions">
-                    {typeof st === "number" ? (
-                      <span className="muted">{Math.round(st * 100)}%</span>
-                    ) : st === "deleting" ? (
-                      <span className="muted">Deleting…</span>
-                    ) : (
-                      <>
-                        <button className="small" onClick={() => download(f)}>Download</button>
-                        {mine && <button className="small" onClick={() => setShareFor(f)}>Share</button>}
-                        {mine && <button className="small danger" onClick={() => remove(f)}>Delete</button>}
-                      </>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      {loading ? (
+        <div className="panel list">{[0, 1, 2, 3].map((i) => <div key={i} className="skel" style={{ height: 52, margin: 8 }} />)}</div>
+      ) : visible.length === 0 ? (
+        <div className="panel">
+          {files.length === 0 ? (
+            <EmptyState icon="upload" title="No files yet" text="Drop files anywhere on this page, or choose them from your computer." action={<button className="btn primary small" onClick={() => inputRef.current.click()}>Choose files</button>} />
+          ) : (
+            <EmptyState icon="search" title="Nothing matches" text="Try a different search or switch the filter back to All." action={<button className="btn small" onClick={() => { setQuery(""); setFilter("all"); }}>Clear filters</button>} />
+          )}
+        </div>
+      ) : view === "list" ? (
+        <div className="panel list" role="list">
+          <div className="list-head" aria-hidden="true"><span>Name</span><span>Size</span><span>Owner</span><span>Added</span><span>Shared with</span><span /></div>
+          {visible.map((f) => {
+            const k = KINDS[fileKind(f.original_name)];
+            const mine = f.owner_id === me.id;
+            return (
+              <div key={f.id} role="listitem" className={openId === f.id ? "frow open" : "frow"} tabIndex={0} onClick={() => setOpenId(f.id)} onKeyDown={(e) => e.key === "Enter" && setOpenId(f.id)}>
+                <span className="fname"><span className="ficon" style={{ "--c": k.color }}><Icon name={k.icon} size={18} /></span><b>{f.original_name}</b></span>
+                <span className="muted">{fmtSize(f.size)}</span>
+                <span className="owner"><Avatar name={f.owner_username} size={22} />{mine ? "you" : f.owner_username}</span>
+                <span className="muted" title={fmtDate(f.created_at)}>{timeAgo(f.created_at)}</span>
+                <span>{mine ? <AvatarStack names={sharesFor(f.id).map((s) => s.shared_with_username)} /> : <span className="muted small-text">Shared with you</span>}</span>
+                <span className="ractions">{rowActions(f)}</span>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="fgrid">
+          {visible.map((f) => {
+            const k = KINDS[fileKind(f.original_name)];
+            const mine = f.owner_id === me.id;
+            return (
+              <div key={f.id} className="fcard" tabIndex={0} onClick={() => setOpenId(f.id)} onKeyDown={(e) => e.key === "Enter" && setOpenId(f.id)}>
+                <span className="ficon big" style={{ "--c": k.color }}><Icon name={k.icon} size={26} /></span>
+                <b title={f.original_name}>{f.original_name}</b>
+                <span className="muted small-text">{fmtSize(f.size)} · {timeAgo(f.created_at)}</span>
+                <div className="fcard-foot">
+                  {mine ? <AvatarStack names={sharesFor(f.id).map((s) => s.shared_with_username)} /> : <span className="owner"><Avatar name={f.owner_username} size={22} />{f.owner_username}</span>}
+                  <span className="ractions">{rowActions(f)}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
-      {shareFor && (
-        <ShareDialog
-          file={shareFor}
-          shares={sharesFor(shareFor.id)}
-          onClose={() => setShareFor(null)}
+      {open && (
+        <Drawer
+          key={open.id}
+          file={open}
+          me={me}
+          shares={sharesFor(open.id)}
+          transfers={transfers.filter((t) => t.file_id === open.id)}
+          progress={busy[open.id]}
+          verified={verified.has(open.id)}
+          onClose={() => setOpenId(null)}
+          onDownload={() => download(open)}
+          onDelete={() => remove(open)}
           onChanged={reload}
         />
       )}
@@ -224,31 +319,91 @@ export default function Files({ me }) {
   );
 }
 
-function ShareDialog({ file, shares, onClose, onChanged }) {
+// ---------- upload pipeline ----------
+function UploadItem({ u, onResume, onCancel }) {
+  const idx = STAGE_INDEX[u.stage];
+  const have = new Set(u.have);
+  const cells = Math.min(u.total, 60);
+  const pct = u.total ? Math.round((have.size / u.total) * 100) : 0;
+  return (
+    <div className={u.failed ? "upload failed" : "upload"}>
+      <div className="upload-top">
+        <b>{u.file.name}</b>
+        <span className="muted">{fmtSize(u.file.size)}</span>
+        {u.stage === "sending" && !u.failed && <span className="muted">{pct}%</span>}
+        <span className="grow" />
+        {u.failed && (
+          <>
+            <button className="btn small" onClick={onResume}>Resume</button>
+            <button className="btn small ghost" onClick={onCancel}>Cancel</button>
+          </>
+        )}
+        {!u.failed && u.stage !== "done" && <button className="btn small ghost" onClick={onCancel}>Cancel</button>}
+        {u.stage === "done" && <span className="pill ok">Stored</span>}
+      </div>
+      <ol className="steps">
+        {STEPS.map(([name, sub], i) => {
+          const state = i < idx ? "done" : i === idx ? (u.failed ? "bad" : "active") : "wait";
+          const note = i === 0 && u.noHash && i < idx ? "Skipped on HTTP" : sub;
+          return (
+            <li key={name} className={state}>
+              <span className="step-dot">{state === "done" ? <Icon name="check" size={12} /> : state === "bad" ? <Icon name="x" size={12} /> : null}</span>
+              <div><b>{name}</b><span>{note}</span></div>
+            </li>
+          );
+        })}
+      </ol>
+      {u.total > 0 && idx >= 1 && (
+        <div className="chunks" aria-label={`${have.size} of ${u.total} chunks received`}>
+          {Array.from({ length: cells }, (_, i) => (
+            <i key={i} className={u.stage === "done" || (u.total <= 60 ? have.has(i) : i / cells < have.size / u.total) ? "on" : ""} />
+          ))}
+          {u.total > 60 && <span className="muted small-text">{u.total} chunks</span>}
+        </div>
+      )}
+      {u.error && <div className="form-error" role="alert"><Icon name="alert" size={16} />{u.error} Your progress is kept. Choose Resume to continue.</div>}
+    </div>
+  );
+}
+
+// ---------- file detail drawer ----------
+function Drawer({ file, me, shares, transfers, progress, verified, onClose, onDownload, onDelete, onChanged }) {
+  const mine = file.owner_id === me.id;
+  const k = KINDS[fileKind(file.original_name)];
   const [username, setUsername] = useState("");
   const [canDownload, setCanDownload] = useState(true);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState(false);
+  const segs = Math.max(1, Math.ceil(file.size / 1048576));
+  const downloading = typeof progress === "number";
+
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   async function add(e) {
     e.preventDefault();
     setError("");
-    setBusy(true);
+    setWorking(true);
     try {
       await api.createShare(file.id, username.trim(), canDownload);
+      toast.ok(`Shared with ${username.trim().toLowerCase()}`);
       setUsername("");
       await onChanged();
     } catch (err) {
       setError(err.message);
     } finally {
-      setBusy(false);
+      setWorking(false);
     }
   }
 
-  async function revoke(id) {
+  async function revoke(s) {
     setError("");
     try {
-      await api.revokeShare(id);
+      await api.revokeShare(s.id);
+      toast.ok(`${s.shared_with_username} can no longer open this file`);
       await onChanged();
     } catch (err) {
       setError(err.message);
@@ -256,30 +411,81 @@ function ShareDialog({ file, shares, onClose, onChanged }) {
   }
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="card dialog" onClick={(e) => e.stopPropagation()}>
-        <div className="row spread">
-          <h3>Share "{file.original_name}"</h3>
-          <button className="ghost small" onClick={onClose}>✕</button>
-        </div>
-        <form onSubmit={add} className="row">
-          <input placeholder="Username to share with" value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus />
-          <button className="primary" disabled={busy}>Share</button>
-        </form>
-        <label className="check">
-          <input type="checkbox" checked={canDownload} onChange={(e) => setCanDownload(e.target.checked)} />
-          Allow download
-        </label>
-        {error && <div className="error">{error}</div>}
-        <h4>People with access</h4>
-        {shares.length === 0 && <p className="muted">Only you.</p>}
-        {shares.map((s) => (
-          <div className="row spread listrow" key={s.id}>
-            <span>{s.shared_with_username}{!s.can_download && <span className="badge">no download</span>}</span>
-            <button className="small danger" onClick={() => revoke(s.id)}>Revoke</button>
+    <>
+      <div className="scrim" onClick={onClose} />
+      <aside className="drawer" role="dialog" aria-label={`Details for ${file.original_name}`}>
+        <div className="drawer-head">
+          <span className="ficon big" style={{ "--c": k.color }}><Icon name={k.icon} size={26} /></span>
+          <div>
+            <h2>{file.original_name}</h2>
+            <span className="muted">{fmtSize(file.size)} · added {timeAgo(file.created_at)} by {mine ? "you" : file.owner_username}</span>
           </div>
-        ))}
-      </div>
-    </div>
+          <button className="btn icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
+        </div>
+
+        <div className="drawer-actions">
+          <button className="btn primary" onClick={onDownload} disabled={downloading}>
+            <Icon name="download" size={16} />{downloading ? `Downloading ${Math.round(progress * 100)}%` : "Download"}
+          </button>
+          {mine && <button className="btn danger" onClick={onDelete}><Icon name="trash" size={16} />Delete</button>}
+        </div>
+
+        <section className="dsec">
+          <h3>How it's protected</h3>
+          <Segments count={segs} max={36} />
+          <p className="muted small-text">
+            Stored as {segs} {segs === 1 ? "segment" : "segments"}, each encrypted with AES-256-GCM and its own nonce. The last one carries a stop flag, so a file cut short or reordered fails to open.
+          </p>
+          <div className="hashbox">
+            <div><span className="muted small-text">SHA-256 fingerprint</span><code>{file.sha256}</code></div>
+            <CopyButton text={file.sha256} />
+          </div>
+          {verified && <div className="pill ok wide-pill"><Icon name="shield" size={14} />Checked in this browser: the download matches this fingerprint</div>}
+        </section>
+
+        <section className="dsec">
+          <h3>Who can open it</h3>
+          <ul className="access">
+            <li><Avatar name={file.owner_username} size={28} /><span>{mine ? "You" : file.owner_username}</span><span className="pill">Owner</span></li>
+            {!mine && <li><Avatar name={me.username} size={28} /><span>You</span><span className="pill">Shared with you</span></li>}
+            {shares.map((s) => (
+              <li key={s.id}>
+                <Avatar name={s.shared_with_username} size={28} />
+                <span>{s.shared_with_username}</span>
+                <span className={s.can_download ? "pill" : "pill warn"}>{s.can_download ? "Can download" : "Can't download"}</span>
+                <button className="btn small ghost danger-text" onClick={() => revoke(s)}>Revoke</button>
+              </li>
+            ))}
+          </ul>
+          {mine && (
+            <form className="share-form" onSubmit={add}>
+              <div className="share-row">
+                <input placeholder="Username to share with" value={username} onChange={(e) => setUsername(e.target.value)} required aria-label="Username to share with" />
+                <button className="btn primary" disabled={working}>Share</button>
+              </div>
+              <label className="check-row"><Toggle on={canDownload} onChange={setCanDownload} label="Allow download" />Allow them to download</label>
+            </form>
+          )}
+          {error && <div className="form-error" role="alert"><Icon name="alert" size={16} />{error}</div>}
+        </section>
+
+        <section className="dsec">
+          <h3>Your activity on this file</h3>
+          {transfers.length === 0 ? (
+            <p className="muted small-text">Nothing yet.</p>
+          ) : (
+            <ul className="mini-tl">
+              {transfers.slice(0, 8).map((t) => (
+                <li key={t.id} className={t.status === "success" ? "" : "failed"}>
+                  <span className="tl-icon"><Icon name={ACTION_ICON[t.action] || "activity"} size={14} /></span>
+                  <span>{ACTION_LABEL[t.action] || t.action}{t.detail && <em> {prettyDetail(t.detail)}</em>}</span>
+                  <span className="muted small-text">{timeAgo(t.created_at)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </aside>
+    </>
   );
 }

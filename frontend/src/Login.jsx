@@ -1,13 +1,26 @@
 import { useState } from "react";
 import * as api from "./api.js";
+import { Icon, Segments } from "./ui.jsx";
+
+function strength(pw) {
+  let s = 0;
+  if (pw.length >= 8) s++;
+  if (pw.length >= 12) s++;
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++;
+  if (/\d/.test(pw) && /[^A-Za-z0-9]/.test(pw)) s++;
+  return pw ? Math.max(1, s) : 0;
+}
+const STRENGTH_LABEL = ["", "Weak", "Fair", "Good", "Strong"];
 
 export default function Login({ onLogin }) {
   const [mode, setMode] = useState("login");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const score = strength(password);
 
   async function submit(e) {
     e.preventDefault();
@@ -26,49 +39,70 @@ export default function Login({ onLogin }) {
   }
 
   return (
-    <div className="center">
-      <div className="auth-layout">
-        <aside className="auth-aside">
-          <div className="brand"><span className="brand-mark">S</span> SecureShare</div>
-          <div className="auth-copy">
-            <span className="auth-kicker">Private by design</span>
-            <h2>Your files.<br />Your people.<br />Your control.</h2>
-            <p>A secure space to share important files with the people you trust.</p>
+    <div className="auth">
+      <aside className="auth-hero">
+        <div className="brand"><span className="brand-mark">S</span>SecureShare</div>
+        <div>
+          <h1>Private network file sharing, sealed by design.</h1>
+          <div className="auth-segs" key="segs">
+            <Segments count={32} max={32} />
+            <span>32 MB file · 32 sealed segments</span>
           </div>
-          <div className="auth-foot">Encrypted file sharing for your network</div>
-        </aside>
-        <div className="auth-main">
-          <div className="brand mobile-brand"><span className="brand-mark">S</span> SecureShare</div>
-          <form className="login" onSubmit={submit}>
-            <h1>{mode === "login" ? "Welcome back" : "Create your account"}</h1>
-            <p className="muted">{mode === "login" ? "Sign in to access your secure workspace." : "Set up your account to start sharing securely."}</p>
-
-            <label>
-              Username
-              <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required minLength={3} maxLength={32} autoComplete="username" />
-            </label>
-            {mode === "register" && (
-              <label>
-                Email
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
-              </label>
-            )}
-            <label>
-              Password
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={mode === "register" ? 8 : 1} autoComplete={mode === "register" ? "new-password" : "current-password"} />
-            </label>
-            {mode === "register" && <p className="hint">At least 8 characters. Letters, numbers, . _ - only in the username.</p>}
-
-            {error && <div className="error">{error}</div>}
-
-            <button className="primary" disabled={busy}>
-              {busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}
-            </button>
-            <button type="button" className="link" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>
-              {mode === "login" ? "No account? Register" : "Have an account? Sign in"}
-            </button>
-          </form>
         </div>
+        <ul className="auth-points">
+          <li><Icon name="layers" size={16} />Split into 1 MB tamper-evident chunks</li>
+          <li><Icon name="lock" size={16} />AES-256-GCM segment encryption</li>
+          <li><Icon name="shield" size={16} />SHA-256 integrity verification</li>
+          <li><Icon name="activity" size={16} />Full activity audit logs</li>
+        </ul>
+      </aside>
+
+      <div className="auth-main">
+        <form className="auth-form" onSubmit={submit}>
+          <h2>{mode === "login" ? "Sign in" : "Create your account"}</h2>
+          <p className="muted">{mode === "login" ? "Welcome back. Your files are where you left them." : "It takes a minute. You can share your first file right after."}</p>
+
+          <label className="field">
+            <span>Username</span>
+            <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required minLength={3} maxLength={32} autoComplete="username" />
+            {mode === "register" && <small>Letters, numbers, dot, dash and underscore. 3 to 32 characters.</small>}
+          </label>
+
+          {mode === "register" && (
+            <label className="field">
+              <span>Email</span>
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
+            </label>
+          )}
+
+          <label className="field">
+            <span>Password</span>
+            <div className="pw">
+              <input type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} required minLength={mode === "register" ? 8 : 1} autoComplete={mode === "register" ? "new-password" : "current-password"} />
+              <button type="button" className="pw-eye" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"}>
+                <Icon name={show ? "eyeoff" : "eye"} size={18} />
+              </button>
+            </div>
+          </label>
+
+          {mode === "register" && (
+            <div className="meter" aria-live="polite">
+              <div className="meter-bars">
+                {[1, 2, 3, 4].map((i) => <i key={i} className={i <= score ? `on s${score}` : ""} />)}
+              </div>
+              <span>{password.length < 8 ? "Use at least 8 characters" : STRENGTH_LABEL[score]}</span>
+            </div>
+          )}
+
+          {error && <div className="form-error" role="alert"><Icon name="alert" size={16} />{error}</div>}
+
+          <button className="btn primary wide" disabled={busy}>
+            {busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}
+          </button>
+          <button type="button" className="btn ghost wide" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>
+            {mode === "login" ? "New here? Create an account" : "Already registered? Sign in"}
+          </button>
+        </form>
       </div>
     </div>
   );

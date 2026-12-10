@@ -17,6 +17,16 @@ export function setUnauthorizedHandler(fn) {
   onUnauthorized = fn;
 }
 
+// When the current login expires (ms since epoch), read from the JWT. 0 if unknown.
+export function tokenExpiry() {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(payload)).exp * 1000;
+  } catch {
+    return 0;
+  }
+}
+
 function errorText(body, status) {
   const d = body && body.detail;
   if (typeof d === "string") return d;
@@ -92,6 +102,8 @@ export async function sha256Hex(buffer) {
 
 // ---------- chunked, resumable upload ----------
 // `state` is a plain object the caller keeps so a failed upload can be resumed: { sessionId, chunkSize, sha }
+// onProgress receives { stage, have: [chunk indices received], total, noHash }
+//   stage: "hashing" -> "sending" -> "sealing" (server verifies + encrypts) -> "done"
 export async function uploadFile(file, state, onProgress) {
   if (!state.sessionId) {
     const cfg = await request("/config");
@@ -100,6 +112,7 @@ export async function uploadFile(file, state, onProgress) {
     }
     if (file.size === 0) throw new Error("Empty files can't be uploaded");
     state.chunkSize = cfg.chunk_size;
+    onProgress({ stage: "hashing", have: [], total: Math.ceil(file.size / cfg.chunk_size), noHash: !canHash() });
     state.sha = canHash() ? await sha256Hex(await file.arrayBuffer()) : null;
     const init = await request("/files/upload/init", {
       method: "POST",
@@ -118,7 +131,8 @@ export async function uploadFile(file, state, onProgress) {
   const total = Math.ceil(file.size / state.chunkSize);
   const status = await request(`/files/upload/${state.sessionId}/status`);
   const have = new Set(status.received_indices);
-  onProgress(have.size / total);
+  const emit = (stage) => onProgress({ stage, have: [...have], total, noHash: !state.sha });
+  emit("sending");
 
   for (let i = 0; i < total; i++) {
     if (have.has(i)) continue;
@@ -139,9 +153,12 @@ export async function uploadFile(file, state, onProgress) {
     }
     if (lastErr) throw lastErr;
     have.add(i);
-    onProgress(have.size / total);
+    emit("sending");
   }
-  return request(`/files/upload/${state.sessionId}/complete`, { method: "POST" });
+  emit("sealing");
+  const rec = await request(`/files/upload/${state.sessionId}/complete`, { method: "POST" });
+  emit("done");
+  return rec;
 }
 
 export async function abortUpload(sessionId) {
