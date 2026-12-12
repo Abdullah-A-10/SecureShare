@@ -32,14 +32,15 @@
 
 ## 🧬 How a file is protected
 
-```mermaid
-flowchart LR
-    A[Browser<br/>SHA-256 fingerprint] --> B[Chunked upload<br/>resume + retry]
-    B --> C[Temp file<br/>reassemble + verify hash]
-    C --> D[AES-256-GCM<br/>1 MB segments]
-    D --> E[(Encrypted storage)]
-    E --> F[Authenticated<br/>streaming download]
-    F --> G[Browser<br/>re-verify SHA-256]
+```text
+ Browser                     Server                                   Browser
+┌──────────────┐  chunks  ┌────────────────┐  1 MB segments  ┌──────────────┐
+│ SHA-256      │ ───────▶ │ reassemble +   │ ──────────────▶ │ AES-256-GCM  │
+│ fingerprint  │ resume / │ verify hash    │                 │ encrypted    │
+└──────────────┘  retry   └────────────────┘                 │ storage      │
+       ▲                                                     └──────┬───────┘
+       │            authenticated streaming download                │
+       └────────────── re-verify SHA-256 in browser ◀───────────────┘
 ```
 
 | Layer | Technology | Guarantee |
@@ -69,15 +70,25 @@ Binding the index and final flag into the authenticated data means reordered, dr
 
 ## 🏗️ Architecture
 
-```mermaid
-flowchart TB
-    UI["React 18 + Vite<br/>sessionStorage JWT · Web Crypto SHA-256"] -->|HTTP / HTTPS| API
-    subgraph API [FastAPI backend]
-        direction LR
-        R[Routers<br/>auth · files · shares · transfers · admin] --> S[security.py<br/>Argon2 · JWT · AES-GCM]
-    end
-    API --> DB[(SQLite<br/>users · files · shares<br/>transfers · upload_sessions)]
-    API --> FS[(storage/uploads<br/>encrypted segments)]
+```text
+┌─────────────────────────────────────────────┐
+│ React 18 + Vite                             │
+│ sessionStorage JWT · Web Crypto SHA-256     │
+└──────────────────────┬──────────────────────┘
+                       │  HTTP / HTTPS
+┌──────────────────────▼──────────────────────┐
+│ FastAPI backend                             │
+│ routers: auth · files · shares · transfers  │
+│          · admin                            │
+│ security.py: Argon2id · JWT · AES-GCM       │
+└──────────┬───────────────────────┬──────────┘
+           │                       │
+┌──────────▼──────────┐   ┌────────▼─────────────┐
+│ SQLite              │   │ storage/uploads      │
+│ users · files       │   │ encrypted segments   │
+│ shares · transfers  │   │ (SSE1 format)        │
+│ upload_sessions     │   │                      │
+└─────────────────────┘   └──────────────────────┘
 ```
 
 ```text
@@ -156,26 +167,6 @@ cd backend; pip install -r requirements-dev.txt; python -m pytest tests -q
 ```
 
 Covers auth, brute-force throttling, chunk resume, checksum mismatch, encrypted round trips, tampering and truncation, sharing, RBAC, audit events, and admin actions.
-
----
-
-## ⚠️ Scope & limits
-
-SecureShare is built for **small, trusted networks**, not as an internet-facing or zero-knowledge service.
-
-- Use HTTPS for any LAN traffic carrying passwords or files; never expose plain HTTP publicly.
-- Keep `.env`, `AES_KEY_HEX`, and TLS private keys out of source control.
-- Back up the SQLite database and encrypted storage together; key rotation requires re-encrypting existing files.
-- The login throttle is in-memory and resets on restart.
-
-| Default | Value |
-|---|---|
-| Max file size | 100 MB |
-| Upload chunk | 4 MB |
-| Encryption segment | 1 MB |
-| Token lifetime | 60 min |
-
-All values are configurable in `backend/.env`.
 
 ---
 
