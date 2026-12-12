@@ -118,13 +118,12 @@ python -m venv .venv; .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-Create `backend/.env`:
+Create your config and generate the two required secrets:
 
-```dotenv
-SECRET_KEY=<python -c "import secrets; print(secrets.token_urlsafe(48))">
-AES_KEY_HEX=<python -c "import secrets; print(secrets.token_hex(32))">
-DATABASE_URL=sqlite:///./secureshare.db
-CORS_ORIGINS=http://localhost:5173
+```powershell
+copy .env.example .env
+python -c "import secrets; print(secrets.token_urlsafe(48))"   # paste as SECRET_KEY
+python -c "import secrets; print(secrets.token_hex(32))"       # paste as AES_KEY_HEX
 ```
 
 ```powershell
