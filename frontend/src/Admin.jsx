@@ -49,6 +49,7 @@ export default function Admin({ me }) {
       .slice(0, 6);
   }, [events, byId]);
   const failed = events.filter((t) => t.status !== "success");
+  const okCount = events.length - failed.length;
   const maxEvents = Math.max(1, ...perUser.map((p) => p.ok + p.bad));
   const q = query.trim().toLowerCase();
   const shown = users.filter((u) => !q || u.username.includes(q) || u.email.toLowerCase().includes(q));
@@ -63,78 +64,139 @@ export default function Admin({ me }) {
       </header>
       {error && <div className="form-error" role="alert"><Icon name="alert" size={16} />{error}</div>}
 
-      <section className="panel hero admin-hero">
-        <div className="hero-stats">
-          <div className="stat"><b>{users.length}</b><span>users</span></div>
-          <div className="stat"><b>{users.filter((u) => u.role === "admin").length}</b><span>admins</span></div>
-          <div className="stat"><b>{users.filter((u) => !u.is_active).length}</b><span>disabled</span></div>
-          <div className="stat"><b className={failed.length ? "bad-text" : ""}>{failed.length}</b><span>failed of the last {events.length} events</span></div>
+      <section className="bento">
+        <div className="span-5 kpis two">
+          <article className="kpi">
+            <span className="kpi-label">Users</span>
+            <span className="kpi-value">{users.length}</span>
+          </article>
+          <article className="kpi">
+            <span className="kpi-label">Admins</span>
+            <span className="kpi-value">{users.filter((u) => u.role === "admin").length}</span>
+          </article>
+          <article className="kpi">
+            <span className="kpi-label">Disabled</span>
+            <span className="kpi-value">{users.filter((u) => !u.is_active).length}</span>
+          </article>
+          <article className="kpi">
+            <span className="kpi-label">Failed of last {events.length}</span>
+            <span className={failed.length ? "kpi-value bad-text" : "kpi-value"}>{failed.length}</span>
+          </article>
         </div>
-        <div className="hero-chart">
-          <h2>Who's been active</h2>
-          {perUser.length === 0 ? <p className="muted">No activity recorded yet.</p> : (
+
+        <article className="card span-7" style={{ justifyContent: "space-between" }}>
+          <header className="card-head">
+            <h2>Who's been active</h2>
+            <div className="legend">
+              <span><i className="dot b-upload" />Success ({okCount})</span>
+              <span><i className="dot b-failed" />Failed ({failed.length})</span>
+            </div>
+          </header>
+          {perUser.length === 0 ? (
+            <p className="muted">No activity recorded yet.</p>
+          ) : (
             <ul className="hbars">
               {perUser.map((p) => (
                 <li key={p.id}>
-                  <span className="owner"><Avatar name={p.name} size={22} />{p.name}</span>
+                  <span className="owner"><Avatar name={p.name} size={32} />{p.name}</span>
                   <div className="hbar" title={`${p.ok} succeeded, ${p.bad} failed`}>
                     <i className="ok" style={{ width: `${(p.ok / maxEvents) * 100}%` }} />
                     <i className="bad" style={{ width: `${(p.bad / maxEvents) * 100}%` }} />
                   </div>
-                  <span className="muted small-text">{p.ok + p.bad}</span>
+                  <span className="mono-md">{p.ok + p.bad}</span>
                 </li>
               ))}
             </ul>
           )}
-        </div>
+          <p className="card-sub">Share of the last {events.length} authentication and vault events per account.</p>
+        </article>
       </section>
 
       {failed.length > 0 && (
-        <section className="panel">
-          <div className="panel-head"><h2>Recent failures</h2><span className="pill bad">{failed.length}</span></div>
-          <ul className="recent">
+        <article className="card flush">
+          <header className="card-bar">
+            <h2>Recent failures</h2>
+            <span className="pill bad mono-pill" role="status">{failed.length}</span>
+          </header>
+          <ul className="rows compact">
             {failed.slice(0, 5).map((t) => (
               <li key={t.id} className="failed">
-                <span className="tl-icon"><Icon name="alert" size={15} /></span>
-                <span className="recent-main"><b>{byId[t.user_id] ? byId[t.user_id].username : "Unknown"}</b> · {failedLabel(t.action)}{t.detail && <em> ({t.detail})</em>}</span>
-                <span className="muted">{timeAgo(t.created_at)}</span>
+                <span className="tl-icon"><Icon name="alert" size={16} /></span>
+                <span className="row-main">
+                  <span>
+                    <strong>{byId[t.user_id] ? byId[t.user_id].username : "Unknown"}</strong> · {failedLabel(t.action)}
+                    {t.detail && <span className="muted"> ({t.detail})</span>}
+                  </span>
+                </span>
+                <span className="row-time">{timeAgo(t.created_at)}</span>
               </li>
             ))}
           </ul>
-        </section>
+        </article>
       )}
 
-      <section className="panel">
-        <div className="panel-head">
+      <article className="card flush">
+        <header className="card-bar">
           <h2>People</h2>
-          <div className="search compact"><Icon name="search" size={16} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a user" aria-label="Find a user" /></div>
-        </div>
-        {loading ? <div className="skel" style={{ height: 160 }} /> : (
-          <ul className="people">
-            {shown.map((u) => {
-              const self = u.id === me.id;
-              return (
-                <li key={u.id}>
-                  <Avatar name={u.username} size={36} />
-                  <div className="people-main">
-                    <strong>{u.username}{self && <span className="pill">You</span>}</strong>
-                    <span className="muted small-text">{u.email} · joined {timeAgo(u.created_at)}</span>
-                  </div>
-                  <span className={u.role === "admin" ? "pill acc" : "pill"}>{u.role === "admin" ? "Admin" : "Member"}</span>
-                  <label className="check-row" title={self ? "You can't disable your own account" : ""}>
-                    <Toggle on={u.is_active} disabled={self} label={`${u.username} can sign in`} onChange={(on) => update(u, { is_active: on }, on ? null : { title: `Disable ${u.username}?`, body: "They are signed out immediately and can't sign in until you enable them again.", action: "Disable", danger: true })} />
-                    <span className="small-text">{u.is_active ? "Active" : "Disabled"}</span>
-                  </label>
-                  <button className="btn small" disabled={self} onClick={() => update(u, { role: u.role === "admin" ? "user" : "admin" }, { title: `Make ${u.username} ${u.role === "admin" ? "a regular user" : "an admin"}?`, body: u.role === "admin" ? "They lose access to user management and the full audit log." : "Admins can disable accounts, change roles and read every user's activity.", action: u.role === "admin" ? "Demote" : "Make admin" })}>
-                    {u.role === "admin" ? "Demote" : "Make admin"}
-                  </button>
-                </li>
-              );
-            })}
-            {shown.length === 0 && <li className="muted">No users match "{query}".</li>}
-          </ul>
+          <div className="search compact">
+            <Icon name="search" size={16} />
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a user" aria-label="Find a user" />
+          </div>
+        </header>
+        {loading ? (
+          <div style={{ padding: 24 }}><div className="skel" style={{ height: 160 }} /></div>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th scope="col">User</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((u) => {
+                  const self = u.id === me.id;
+                  return (
+                    <tr key={u.id}>
+                      <td>
+                        <div className="person">
+                          <Avatar name={u.username} size={36} />
+                          <div>
+                            <strong>{u.username}{self && <span className="pill">You</span>}</strong>
+                            <span className="mono-sm">{u.email} · joined {timeAgo(u.created_at)}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <span className={u.role === "admin" ? "pill acc" : "pill"}>{u.role === "admin" ? "Admin" : "Member"}</span>
+                      </td>
+                      <td>
+                        <label className="check-row" title={self ? "You can't disable your own account" : ""}>
+                          <Toggle on={u.is_active} disabled={self} label={`${u.username} can sign in`} onChange={(on) => update(u, { is_active: on }, on ? null : { title: `Disable ${u.username}?`, body: "They are signed out immediately and can't sign in until you enable them again.", action: "Disable", danger: true })} />
+                          <span>{u.is_active ? "Active" : "Disabled"}</span>
+                        </label>
+                      </td>
+                      <td className="right">
+                        <button type="button" className="btn small" disabled={self} onClick={() => update(u, { role: u.role === "admin" ? "user" : "admin" }, { title: `Make ${u.username} ${u.role === "admin" ? "a regular user" : "an admin"}?`, body: u.role === "admin" ? "They lose access to user management and the full audit log." : "Admins can disable accounts, change roles and read every user's activity.", action: u.role === "admin" ? "Demote" : "Make admin" })}>
+                          {u.role === "admin" ? "Demote" : "Make admin"}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {shown.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="muted">No users match "{query}".</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         )}
-      </section>
+      </article>
     </div>
   );
 }

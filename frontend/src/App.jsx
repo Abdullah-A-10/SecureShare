@@ -5,7 +5,7 @@ import Dashboard from "./Dashboard.jsx";
 import Files from "./Files.jsx";
 import Activity from "./Activity.jsx";
 import Admin from "./Admin.jsx";
-import { Icon, Avatar, Toaster, ConfirmHost } from "./ui.jsx";
+import { Icon, Avatar, Toaster, ConfirmHost, BrandMark } from "./ui.jsx";
 
 const TABS = ["dashboard", "files", "activity", "admin"];
 
@@ -15,7 +15,7 @@ function useTheme() {
       const saved = localStorage.getItem("theme");
       if (saved) return saved;
     } catch {}
-    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    return "light";
   });
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -53,7 +53,18 @@ export default function App() {
     }
   }, []);
 
-  const toggleTheme = () => setTheme(theme === "dark" ? "light" : "dark");
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reduce && document.startViewTransition) {
+      document.startViewTransition(() => {
+        document.documentElement.dataset.theme = next;
+        setTheme(next);
+      });
+    } else {
+      setTheme(next);
+    }
+  }
 
   if (booting) return <div className="boot">Loading…</div>;
   if (!user)
@@ -72,27 +83,24 @@ export default function App() {
     ...(isAdmin ? [["admin", "Admin", "admin"]] : []),
   ];
   const active = tab === "admin" && !isAdmin ? "dashboard" : tab;
-  const secure = location.protocol === "https:";
 
   return (
     <div className="shell">
       <aside className="side">
-        <div className="brand"><span className="brand-mark">S</span>SecureShare</div>
-        <nav aria-label="Main">
-          {nav.map(([key, label, icon]) => (
-            <button key={key} className={active === key ? "nav-item active" : "nav-item"} onClick={() => go(key)} aria-current={active === key ? "page" : undefined}>
-              <Icon name={icon} size={18} />
-              <span>{label}</span>
-            </button>
-          ))}
-        </nav>
+        <div className="side-top">
+          <div className="brand"><BrandMark />SecureShare</div>
+          <nav aria-label="Main">
+            {nav.map(([key, label, icon]) => (
+              <button key={key} className={active === key ? "nav-item active" : "nav-item"} onClick={() => go(key)} aria-current={active === key ? "page" : undefined}>
+                <Icon name={icon} size={20} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
         <div className="side-foot">
-          <div className={secure ? "conn ok" : "conn warn"} title={secure ? "Traffic to the server is encrypted" : "Plain HTTP: fine for development, not for a shared network"}>
-            <Icon name={secure ? "lock" : "alert"} size={14} />
-            {secure ? "Encrypted connection" : "Unencrypted (HTTP)"}
-          </div>
           <div className="user-chip">
-            <Avatar name={user.username} size={32} />
+            <Avatar name={user.username} size={36} />
             <div>
               <strong>{user.username}</strong>
               <span>{isAdmin ? "Administrator" : "Member"}</span>
@@ -112,7 +120,7 @@ export default function App() {
       </aside>
 
       <div className="mobilebar">
-        <div className="brand"><span className="brand-mark">S</span>SecureShare</div>
+        <div className="brand"><BrandMark />SecureShare</div>
         <div>
           <button className="btn icon-btn" onClick={toggleTheme} aria-label="Switch theme"><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
           <button className="btn icon-btn" onClick={logout} aria-label="Sign out"><Icon name="logout" /></button>
@@ -120,10 +128,12 @@ export default function App() {
       </div>
 
       <main className="main">
-        {active === "dashboard" && <Dashboard me={user} go={go} />}
-        {active === "files" && <Files me={user} />}
-        {active === "activity" && <Activity me={user} />}
-        {active === "admin" && isAdmin && <Admin me={user} />}
+        <div className="workspace">
+          {active === "dashboard" && <Dashboard me={user} go={go} />}
+          {active === "files" && <Files me={user} />}
+          {active === "activity" && <Activity me={user} />}
+          {active === "admin" && isAdmin && <Admin me={user} />}
+        </div>
       </main>
       <Toaster />
       <ConfirmHost />
