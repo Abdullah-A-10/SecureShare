@@ -33,14 +33,23 @@
 ## 🧬 How a file is protected
 
 ```text
- Browser                     Server                                   Browser
-┌──────────────┐  chunks  ┌────────────────┐  1 MB segments  ┌──────────────┐
-│ SHA-256      │ ───────▶ │ reassemble +   │ ──────────────▶ │ AES-256-GCM  │
-│ fingerprint  │ resume / │ verify hash    │                 │ encrypted    │
-└──────────────┘  retry   └────────────────┘                 │ storage      │
-       ▲                                                     └──────┬───────┘
-       │            authenticated streaming download                │
-       └────────────── re-verify SHA-256 in browser ◀───────────────┘
+UPLOAD
+┌─────────────────────┐  resumable chunks  ┌─────────────────────┐
+│ BROWSER             │ ─────────────────▶ │ SERVER              │
+│ SHA-256 fingerprint │                    │ reassemble + verify │
+│                     │                    │ + encrypt           │
+└─────────────────────┘                    └──────────┬──────────┘
+                                                      │ 1 MB segments
+                                                      ▼
+                                           ┌─────────────────────┐
+                                           │ STORAGE             │
+                                           │ AES-256-GCM at rest │
+                                           └──────────┬──────────┘
+DOWNLOAD                                              │ decrypt + authenticate
+┌─────────────────────┐  streamed segments            │
+│ BROWSER             │ ◀─────────────────────────────┘
+│ re-verify SHA-256   │
+└─────────────────────┘
 ```
 
 | Layer | Technology | Guarantee |
