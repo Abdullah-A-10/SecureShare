@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as api from "./api.js";
 import { fmtSize, timeAgo, dayKey, fileKind, KINDS, ACTION_LABEL, ACTION_ICON, parseDate, failedLabel } from "./util.js";
-import { Icon, Segments, Donut, StackedBars, EmptyState } from "./ui.jsx";
+import { Icon, VaultField, Donut, StackedBars, EmptyState } from "./ui.jsx";
 
 function greeting() {
   const h = new Date().getHours();
@@ -12,6 +12,7 @@ export default function Dashboard({ me, go }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
+  const [activeKind, setActiveKind] = useState(null);
 
   useEffect(() => {
     Promise.all([api.listFiles(), api.listShares(), api.myTransfers()])
@@ -58,7 +59,11 @@ export default function Dashboard({ me, go }) {
       .sort((a, b) => b[1] - a[1])
       .map(([k, v]) => ({ key: k, value: v, label: KINDS[k].label, color: KINDS[k].color, text: fmtSize(v) }));
 
-    return { owned, incoming, storage, sharedOut, segments, days, failed, parts };
+    const runs = [...owned]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((f) => ({ id: f.id, name: f.original_name, size: f.size, n: Math.max(1, Math.ceil(f.size / 1048576)) }));
+
+    return { owned, incoming, storage, sharedOut, segments, days, failed, parts, runs };
   }, [data, me.id]);
 
   const secure = location.protocol === "https:";
@@ -97,39 +102,55 @@ export default function Dashboard({ me, go }) {
 
   return (
     <div className="page">
-      <header className="page-head">
-        <div>
-          <h1>{greeting()}, {me.username}</h1>
-          <p>{nothing ? "Your vault is empty. Upload a file to see it sealed." : "Here's what's happening in your vault."}</p>
+      <section className="vault" aria-label="Your vault">
+        <div className="vault-body">
+          <header className="vault-head">
+            <div>
+              <h1>{greeting()}, {me.username}</h1>
+              <p>{nothing ? "Your vault is empty. Upload a file to see it sealed." : "Every file you own, drawn as the segments it's stored in."}</p>
+            </div>
+            <button className="btn primary" onClick={() => go("files")}><Icon name="upload" size={16} />Upload files</button>
+          </header>
+          <VaultField items={view.runs} emptyText="Segments appear here as you upload." />
         </div>
-        <button className="btn primary" onClick={() => go("files")}><Icon name="upload" size={16} />Upload files</button>
-      </header>
-
-      <section className="panel hero">
-        <div className="hero-stats">
+        <div className="vault-stats">
           <div className="stat"><b>{view.owned.length}</b><span>files you own</span></div>
           <div className="stat"><b>{fmtSize(view.storage)}</b><span>stored, encrypted</span></div>
           <div className="stat"><b>{view.sharedOut}</b><span>shared with others</span></div>
           <div className="stat"><b>{view.incoming.length}</b><span>shared with you</span></div>
         </div>
-        <div className="hero-chart">
-          <h2>Activity in the last 14 days</h2>
-          <StackedBars days={view.days} />
-        </div>
-        <div className="hero-segs">
-          <div>
-            <h2>Your vault, sealed</h2>
-            <p className="muted">{view.segments === 0 ? "Segments appear here as you upload." : `${view.segments} ${view.segments === 1 ? "segment" : "segments"} across ${view.owned.length} ${view.owned.length === 1 ? "file" : "files"}. Each one is encrypted and authenticated on its own.`}</p>
-          </div>
-          {view.segments > 0 && <Segments count={view.segments} max={60} />}
-        </div>
       </section>
 
       <div className="cols">
         <section className="panel">
+          <div className="panel-head"><h2>Activity in the last 14 days</h2></div>
+          <StackedBars days={view.days} />
+        </section>
+        <section className="panel">
+          <div className="panel-head"><h2>Storage by type</h2></div>
+          {view.parts.length === 0 ? (
+            <EmptyState icon="upload" title="Nothing stored yet" text="Files you upload are grouped here by type." action={<button className="btn small" onClick={() => go("files")}>Go to files</button>} />
+          ) : (
+            <div className={activeKind ? "donut-wrap has-hot" : "donut-wrap"}>
+              <Donut parts={view.parts} center={fmtSize(view.storage)} sub="used" active={activeKind} onActive={setActiveKind} />
+              <ul className="legend-list" onMouseLeave={() => setActiveKind(null)}>
+                {view.parts.map((p) => (
+                  <li key={p.key} className={activeKind === p.key ? "on" : ""} onMouseEnter={() => setActiveKind(p.key)}><i className="dot" style={{ background: p.color }} />{p.label}<span>{p.text}</span></li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <div className="cols even">
+        <section className="panel">
           <div className="panel-head">
             <h2>Security checks</h2>
-            <span className={passing === checks.length ? "pill ok" : "pill warn"}>{passing} of {checks.length} passing</span>
+            <span className={passing === checks.length ? "pill ok" : "pill warn"}>
+              <span className="pips" aria-hidden="true">{checks.map((c) => <i key={c.title} className={c.ok ? "" : "warn"} />)}</span>
+              {passing} of {checks.length} passing
+            </span>
           </div>
           <ul className="checks">
             {checks.map((c) => (
@@ -143,46 +164,29 @@ export default function Dashboard({ me, go }) {
             ))}
           </ul>
         </section>
-
         <section className="panel">
-          <div className="panel-head"><h2>Storage by type</h2></div>
-          {view.parts.length === 0 ? (
-            <EmptyState icon="upload" title="Nothing stored yet" text="Files you upload are grouped here by type." action={<button className="btn small" onClick={() => go("files")}>Go to files</button>} />
+          <div className="panel-head">
+            <h2>Recent activity</h2>
+            <button className="btn small ghost" onClick={() => go("activity")}>See all</button>
+          </div>
+          {recent.length === 0 ? (
+            <EmptyState icon="activity" title="No activity yet" text="Uploads, downloads and shares will show up here." />
           ) : (
-            <div className="donut-wrap">
-              <Donut parts={view.parts} center={fmtSize(view.storage)} sub="used" />
-              <ul className="legend-list">
-                {view.parts.map((p) => (
-                  <li key={p.key}><i className="dot" style={{ background: p.color }} />{p.label}<span>{p.text}</span></li>
-                ))}
-              </ul>
-            </div>
+            <ul className="recent">
+              {recent.map((t) => (
+                <li key={t.id} className={t.status === "success" ? "" : "failed"}>
+                  <span className="tl-icon"><Icon name={ACTION_ICON[t.action] || "activity"} size={15} /></span>
+                  <span className="recent-main">
+                    {t.status === "success" ? ACTION_LABEL[t.action] || t.action : failedLabel(t.action)}
+                    {t.file_id && names[t.file_id] && <b> {names[t.file_id]}</b>}
+                  </span>
+                  <span className="muted small-text">{timeAgo(t.created_at)}</span>
+                </li>
+              ))}
+            </ul>
           )}
         </section>
       </div>
-
-      <section className="panel">
-        <div className="panel-head">
-          <h2>Recent activity</h2>
-          <button className="btn small ghost" onClick={() => go("activity")}>See all</button>
-        </div>
-        {recent.length === 0 ? (
-          <EmptyState icon="activity" title="No activity yet" text="Uploads, downloads and shares will show up here." />
-        ) : (
-          <ul className="recent">
-            {recent.map((t) => (
-              <li key={t.id} className={t.status === "success" ? "" : "failed"}>
-                <span className="tl-icon"><Icon name={ACTION_ICON[t.action] || "activity"} size={15} /></span>
-                <span className="recent-main">
-                  {t.status === "success" ? ACTION_LABEL[t.action] || t.action : failedLabel(t.action)}
-                  {t.file_id && names[t.file_id] && <b> {names[t.file_id]}</b>}
-                </span>
-                <span className="muted">{timeAgo(t.created_at)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </div>
   );
 }

@@ -5,7 +5,7 @@ import Dashboard from "./Dashboard.jsx";
 import Files from "./Files.jsx";
 import Activity from "./Activity.jsx";
 import Admin from "./Admin.jsx";
-import { Icon, Avatar, Toaster, ConfirmHost } from "./ui.jsx";
+import { Icon, Avatar, BrandMark, Toaster, ConfirmHost } from "./ui.jsx";
 
 const TABS = ["dashboard", "files", "activity", "admin"];
 
@@ -55,7 +55,7 @@ export default function App() {
 
   const toggleTheme = () => setTheme(theme === "dark" ? "light" : "dark");
 
-  if (booting) return <div className="boot">Loading…</div>;
+  if (booting) return <div className="boot"><BrandMark size={40} />Loading…</div>;
   if (!user)
     return (
       <>
@@ -77,7 +77,7 @@ export default function App() {
   return (
     <div className="shell">
       <aside className="side">
-        <div className="brand"><span className="brand-mark">S</span>SecureShare</div>
+        <div className="brand"><BrandMark />SecureShare</div>
         <nav aria-label="Main">
           {nav.map(([key, label, icon]) => (
             <button key={key} className={active === key ? "nav-item active" : "nav-item"} onClick={() => go(key)} aria-current={active === key ? "page" : undefined}>
@@ -112,7 +112,7 @@ export default function App() {
       </aside>
 
       <div className="mobilebar">
-        <div className="brand"><span className="brand-mark">S</span>SecureShare</div>
+        <div className="brand"><BrandMark />SecureShare</div>
         <div>
           <button className="btn icon-btn" onClick={toggleTheme} aria-label="Switch theme"><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
           <button className="btn icon-btn" onClick={logout} aria-label="Sign out"><Icon name="logout" /></button>

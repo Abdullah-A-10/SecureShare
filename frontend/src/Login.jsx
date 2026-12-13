@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as api from "./api.js";
-import { Icon, Segments } from "./ui.jsx";
+import { Icon, BrandMark, Segments } from "./ui.jsx";
 
 function strength(pw) {
   let s = 0;
@@ -41,10 +41,10 @@ export default function Login({ onLogin }) {
   return (
     <div className="auth">
       <aside className="auth-hero">
-        <div className="brand"><span className="brand-mark">S</span>SecureShare</div>
+        <div className="brand"><BrandMark />SecureShare</div>
         <div>
           <h1>Private network file sharing, sealed by design.</h1>
-          <div className="auth-segs" key="segs">
+          <div className="auth-segs">
             <Segments count={32} max={32} />
             <span>32 MB file · 32 sealed segments</span>
           </div>
@@ -59,8 +59,12 @@ export default function Login({ onLogin }) {
 
       <div className="auth-main">
         <form className="auth-form" onSubmit={submit}>
-          <h2>{mode === "login" ? "Sign in" : "Create your account"}</h2>
-          <p className="muted">{mode === "login" ? "Welcome back. Your files are where you left them." : "It takes a minute. You can share your first file right after."}</p>
+          <div className="segctl fill" role="tablist" aria-label="Sign in or create an account">
+            <button type="button" role="tab" aria-selected={mode === "login"} className={mode === "login" ? "active" : ""} onClick={() => { setMode("login"); setError(""); }}>Sign in</button>
+            <button type="button" role="tab" aria-selected={mode === "register"} className={mode === "register" ? "active" : ""} onClick={() => { setMode("register"); setError(""); }}>Create account</button>
+          </div>
+          <h2>{mode === "login" ? "Welcome back !" : "Create your account"}</h2>
+          <p className="muted">{mode === "login" ? "Your files are where you left them." : "It takes a minute. You can share your first file right after."}</p>
 
           <label className="field">
             <span>Username</span>
@@ -98,9 +102,6 @@ export default function Login({ onLogin }) {
 
           <button className="btn primary wide" disabled={busy}>
             {busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}
-          </button>
-          <button type="button" className="btn ghost wide" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>
-            {mode === "login" ? "New here? Create an account" : "Already registered? Sign in"}
           </button>
         </form>
       </div>

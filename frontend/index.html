@@ -4,6 +4,24 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SecureShare</title>
+    <meta name="theme-color" content="#12202a" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230e7c7b'/%3E%3Crect x='7' y='9' width='4.5' height='14' rx='1.5' fill='%23fff'/%3E%3Crect x='13.75' y='9' width='4.5' height='14' rx='1.5' fill='%23fff'/%3E%3Crect x='21.4' y='9.8' width='3.4' height='12.4' rx='1.2' fill='none' stroke='%23fff' stroke-width='1.6'/%3E%3C/svg%3E" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+    />
+
+    <!-- Apply the saved theme before first paint so dark mode doesn't flash white. -->
+    <script>
+      try {
+        var t = localStorage.getItem("theme");
+        if (!t && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches) t = "dark";
+        if (t) document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

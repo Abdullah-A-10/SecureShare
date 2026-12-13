@@ -87,19 +87,21 @@ export default function Activity({ me }) {
           <Icon name="search" size={16} />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search activity" aria-label="Search activity" />
         </div>
-        <label className={onlyFailed ? "chip active bad" : "chip"}>
-          <input type="checkbox" checked={onlyFailed} onChange={(e) => setOnlyFailed(e.target.checked)} hidden />
-          <Icon name="alert" size={14} />Failed only<em>{failedCount}</em>
-        </label>
       </div>
 
       <div className="chips" role="group" aria-label="Filter by action">
-        <button className={action === "all" ? "chip active" : "chip"} onClick={() => setAction("all")}>Everything<em>{rows.length}</em></button>
+        <button className={action === "all" ? "chip active" : "chip"} onClick={() => setAction("all")}>
+          Everything<em>{rows.length}</em>
+        </button>
         {Object.keys(ACTION_LABEL).filter((a) => counts[a]).map((a) => (
           <button key={a} className={action === a ? "chip active" : "chip"} onClick={() => setAction(action === a ? "all" : a)}>
             <Icon name={ACTION_ICON[a]} size={14} />{ACTION_LABEL[a]}<em>{counts[a]}</em>
           </button>
         ))}
+        <label className={onlyFailed ? "chip active bad" : "chip"}>
+          <input type="checkbox" checked={onlyFailed} onChange={(e) => setOnlyFailed(e.target.checked)} hidden />
+          <Icon name="alert" size={14} />Failed only<em>{failedCount}</em>
+        </label>
       </div>
 
       {loading ? (

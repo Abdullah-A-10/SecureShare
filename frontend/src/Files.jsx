@@ -9,6 +9,7 @@ const STEPS = [
   ["Verify and encrypt", "AES-256-GCM"],
   ["Stored", "Sealed on the server"],
 ];
+const segCount = (f) => Math.max(1, Math.ceil(f.size / 1048576));
 const STAGE_INDEX = { queued: -1, hashing: 0, sending: 1, sealing: 2, done: 4 };
 
 export default function Files({ me }) {
@@ -189,9 +190,9 @@ export default function Files({ me }) {
       return <span className="dl-progress" aria-label="Downloading"><i style={{ width: `${Math.round(st * 100)}%` }} /><b>{Math.round(st * 100)}%</b></span>;
     return (
       <>
-        <button className="btn icon-btn" title="Download" aria-label={`Download ${f.original_name}`} onClick={(e) => { e.stopPropagation(); download(f); }}><Icon name="download" size={16} /></button>
-        {mine && <button className="btn icon-btn" title="Share" aria-label={`Share ${f.original_name}`} onClick={(e) => { e.stopPropagation(); setOpenId(f.id); }}><Icon name="share" size={16} /></button>}
-        {mine && <button className="btn icon-btn danger-icon" title="Delete" aria-label={`Delete ${f.original_name}`} onClick={(e) => { e.stopPropagation(); remove(f); }}><Icon name="trash" size={16} /></button>}
+        <button className="btn icon-btn download-icon" title="Download" aria-label={`Download ${f.original_name}`} onClick={(e) => { e.stopPropagation(); download(f); }}><Icon name="download" size={20} /></button>
+        {mine && <button className="btn icon-btn share-icon" title="Share" aria-label={`Share ${f.original_name}`} onClick={(e) => { e.stopPropagation(); setOpenId(f.id); }}><Icon name="share" size={20} /></button>}
+        {mine && <button className="btn icon-btn danger-icon" title="Delete" aria-label={`Delete ${f.original_name}`} onClick={(e) => { e.stopPropagation(); remove(f); }}><Icon name="trash" size={20} /></button>}
       </>
     );
   }
@@ -270,7 +271,7 @@ export default function Files({ me }) {
             const mine = f.owner_id === me.id;
             return (
               <div key={f.id} role="listitem" className={openId === f.id ? "frow open" : "frow"} tabIndex={0} onClick={() => setOpenId(f.id)} onKeyDown={(e) => e.key === "Enter" && setOpenId(f.id)}>
-                <span className="fname"><span className="ficon" style={{ "--c": k.color }}><Icon name={k.icon} size={18} /></span><b>{f.original_name}</b></span>
+                <span className="fname"><span className="ficon" style={{ "--c": k.color }}><Icon name={k.icon} size={18} /></span><span className="ftext"><b>{f.original_name}</b><small>{k.label.replace(/s$/, "")} · {segCount(f)} {segCount(f) === 1 ? "segment" : "segments"}</small></span></span>
                 <span className="muted">{fmtSize(f.size)}</span>
                 <span className="owner"><Avatar name={f.owner_username} size={22} />{mine ? "you" : f.owner_username}</span>
                 <span className="muted" title={fmtDate(f.created_at)}>{timeAgo(f.created_at)}</span>
@@ -327,6 +328,7 @@ function UploadItem({ u, onResume, onCancel }) {
   const pct = u.total ? Math.round((have.size / u.total) * 100) : 0;
   return (
     <div className={u.failed ? "upload failed" : "upload"}>
+      <div className="upload-bar" style={{ width: u.stage === "done" ? "100%" : `${Math.max(idx >= 1 ? pct * 0.8 : 0, 0)}%` }} aria-hidden="true" />
       <div className="upload-top">
         <b>{u.file.name}</b>
         <span className="muted">{fmtSize(u.file.size)}</span>

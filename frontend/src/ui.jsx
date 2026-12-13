@@ -1,5 +1,6 @@
 // Small shared pieces: icons, toasts, confirm dialog, charts. Flat on purpose.
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { fmtSize } from "./util.js";
 
 // ---------- icons ----------
 const PATHS = {
@@ -34,6 +35,7 @@ const PATHS = {
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
   plus: "M12 5v14M5 12h14",
   user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  layers: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5",
 };
 
 export function Icon({ name, size = 18, className = "" }) {
@@ -51,6 +53,19 @@ export function Icon({ name, size = 18, className = "" }) {
       aria-hidden="true"
     >
       <path d={PATHS[name] || PATHS.file} />
+    </svg>
+  );
+}
+
+// The logo is the product idea in miniature: sealed segments, the last one hollow.
+export function BrandMark({ size = 30 }) {
+  return (
+    <svg className="brand-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="#0e7c7b" />
+      <rect x="0.5" y="0.5" width="31" height="31" rx="8.5" fill="none" stroke="#fff" strokeOpacity="0.14" />
+      <rect x="7" y="9" width="4.5" height="14" rx="1.5" fill="#fff" />
+      <rect x="13.75" y="9" width="4.5" height="14" rx="1.5" fill="#fff" />
+      <rect x="21.4" y="9.8" width="3.4" height="12.4" rx="1.2" fill="none" stroke="#fff" strokeWidth="1.6" />
     </svg>
   );
 }
@@ -106,14 +121,72 @@ export function Segments({ size, count, max = 40 }) {
   );
 }
 
+// Every file as a run of segments. The hollow segment closes each run, like the stop flag in the real format.
+// items: [{ id, name, size, n }]
+export function VaultField({ items, emptyText }) {
+  const [hot, setHot] = useState(null);
+  const total = items.reduce((a, f) => a + f.n, 0);
+  const scale = total > 220 ? 220 / total : 1;
+  let idx = 0;
+  const runs = items.map((f) => {
+    const shown = Math.max(1, Math.round(f.n * scale));
+    const cells = [];
+    for (let i = 0; i < shown; i++) cells.push(<span key={i} className={i === shown - 1 ? "seg last" : "seg"} style={{ "--i": idx++ }} />);
+    return { f, cells };
+  });
+  const h = items.find((f) => f.id === hot);
+
+  if (!items.length)
+    return (
+      <div>
+        <div className="vfield" aria-hidden="true">
+          <span className="run">{Array.from({ length: 18 }, (_, i) => <span key={i} className="seg ghost" />)}</span>
+        </div>
+        <p className="field-read" style={{ marginTop: "0.9rem" }}>{emptyText}</p>
+      </div>
+    );
+
+  return (
+    <div onMouseLeave={() => setHot(null)}>
+      <div className={hot ? "vfield has-hot" : "vfield"}>
+        {runs.map(({ f, cells }) => (
+          <span
+            key={f.id}
+            className={hot === f.id ? "run hot" : "run"}
+            tabIndex={0}
+            aria-label={`${f.name}, ${f.n} ${f.n === 1 ? "segment" : "segments"}`}
+            onMouseEnter={() => setHot(f.id)}
+            onFocus={() => setHot(f.id)}
+            onBlur={() => setHot(null)}
+          >
+            {cells}
+          </span>
+        ))}
+      </div>
+      <p className="field-read" style={{ marginTop: "0.9rem" }} aria-live="polite">
+        {h ? (
+          <>
+            <strong>{h.name}</strong> · {fmtSize(h.size)} · {h.n} {h.n === 1 ? "segment" : "segments"}
+          </>
+        ) : (
+          <>
+            {total} {total === 1 ? "segment" : "segments"} across {items.length} {items.length === 1 ? "file" : "files"}. Hover a run to see its file.
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
 // ---------- charts ----------
-export function Donut({ parts, center, sub }) {
+export function Donut({ parts, center, sub, active, onActive }) {
   const R = 54;
   const C = 2 * Math.PI * R;
   const total = parts.reduce((a, p) => a + p.value, 0);
+  const hot = parts.find((p) => p.key === active);
   let off = 0;
   return (
-    <svg viewBox="0 0 140 140" className="donut" role="img" aria-label="Storage by file type">
+    <svg viewBox="0 0 140 140" className="donut" role="img" aria-label="Storage by file type" onMouseLeave={() => onActive && onActive(null)}>
       <circle cx="70" cy="70" r={R} fill="none" strokeWidth="16" className="donut-track" />
       {total > 0 &&
         parts.map((p) => {
@@ -127,10 +200,12 @@ export function Donut({ parts, center, sub }) {
               r={R}
               fill="none"
               stroke={p.color}
-              strokeWidth="16"
+              strokeWidth={active === p.key ? 20 : 16}
+              className={active === p.key ? "on" : ""}
               strokeDasharray={`${dash} ${C - dash}`}
               strokeDashoffset={-off}
               transform="rotate(-90 70 70)"
+              onMouseEnter={() => onActive && onActive(p.key)}
             >
               <title>{`${p.label}: ${p.text}`}</title>
             </circle>
@@ -138,8 +213,8 @@ export function Donut({ parts, center, sub }) {
           off += len;
           return el;
         })}
-      <text x="70" y="68" textAnchor="middle" className="donut-n">{center}</text>
-      <text x="70" y="86" textAnchor="middle" className="donut-s">{sub}</text>
+      <text x="70" y="68" textAnchor="middle" className="donut-n">{hot ? hot.text : center}</text>
+      <text x="70" y="85" textAnchor="middle" className="donut-s">{hot ? hot.label : sub}</text>
     </svg>
   );
 }
@@ -147,8 +222,8 @@ export function Donut({ parts, center, sub }) {
 export function StackedBars({ days }) {
   const [hover, setHover] = useState(null);
   const W = 560;
-  const H = 150;
-  const base = 128;
+  const H = 200;
+  const base = 176;
   const top = 12;
   const slot = W / days.length;
   const bw = slot * 0.6;
@@ -179,11 +254,12 @@ export function StackedBars({ days }) {
           ];
           return (
             <g key={d.key} className={hover === i ? "bar-day hot" : "bar-day"}>
+              <rect x={i * slot + 1} y="2" width={slot - 2} height={base - 2} rx="6" className="band" />
               {layers.map(([cls, v]) => {
                 if (!v) return null;
                 const h = scale(v);
                 y -= h;
-                return <rect key={cls} x={x} y={y} width={bw} height={Math.max(h - 1, 1)} rx="2" className={cls} />;
+                return <rect key={cls} x={x} y={y} width={bw} height={Math.max(h - 1, 1)} rx="3" className={cls} />;
               })}
               {d.failed > 0 && <circle cx={x + bw / 2} cy={y - 7} r="3.5" className="b-failed" />}
               {i % 2 === (days.length - 1) % 2 && (
@@ -341,6 +417,7 @@ export function ConfirmHost() {
   return (
     <div className="scrim center-scrim" onClick={() => close(false)}>
       <div className="dialog" role="alertdialog" aria-labelledby="cf-title" onClick={(e) => e.stopPropagation()}>
+        <span className={s.danger ? "dialog-icon danger" : "dialog-icon"}><Icon name={s.danger ? "alert" : "shield"} size={20} /></span>
         <h3 id="cf-title">{s.title}</h3>
         {s.body && <p className="muted">{s.body}</p>}
         <div className="dialog-actions">
