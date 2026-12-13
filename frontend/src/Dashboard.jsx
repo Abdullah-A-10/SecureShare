@@ -107,7 +107,7 @@ export default function Dashboard({ me, go }) {
           <header className="vault-head">
             <div>
               <h1>{greeting()}, {me.username}</h1>
-              <p>{nothing ? "Your vault is empty. Upload a file to see it sealed." : "Every file in your vault, drawn as the segments it's stored in."}</p>
+              <p>{nothing ? "Your vault is empty. Upload a file to see it sealed." : "Every file in your vault+, drawn as the segments it's stored in."}</p>
             </div>
             <button className="btn primary" onClick={() => go("files")}><Icon name="upload" size={16} />Upload files</button>
           </header>

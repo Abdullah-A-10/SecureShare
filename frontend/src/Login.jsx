@@ -42,6 +42,12 @@ export default function Login({ onLogin }) {
     <div className="auth">
       <aside className="auth-hero">
         <div className="brand"><BrandMark />SecureShare</div>
+        <div className="auth-floaters" aria-hidden="true">
+          <span className="auth-floater floater-lock"><Icon name="lock" size={25} /></span>
+          <span className="auth-floater floater-shield"><Icon name="shield" size={22} /></span>
+          <span className="auth-floater floater-layers"><Icon name="layers" size={21} /></span>
+          <span className="auth-floater floater-key">256</span>
+        </div>
         <div>
           <h1>Private network file sharing, sealed by design.</h1>
           <div className="auth-segs">

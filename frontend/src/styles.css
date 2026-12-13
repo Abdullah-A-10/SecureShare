@@ -463,7 +463,17 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
 
 /* ---------- sign in ---------- */
 .auth { min-height: 100vh; display: grid; grid-template-columns: minmax(380px, 1.15fr) minmax(380px, 1fr); }
-.auth-hero { --seg: var(--seal); background: var(--side); color: #dbe5eb; padding: 2.5rem clamp(1.5rem, 5vw, 4.5rem); display: flex; flex-direction: column; justify-content: space-between; gap: 2.2rem; border-right: 1px solid var(--side-line); }
+.auth-hero { --seg: var(--seal); position: relative; overflow: hidden; background: var(--side); color: #dbe5eb; padding: 2.5rem clamp(1.5rem, 5vw, 4.5rem); display: flex; flex-direction: column; justify-content: space-between; gap: 2.2rem; border-right: 1px solid var(--side-line); }
+.auth-hero::before { content: ""; position: absolute; width: 380px; height: 380px; left: -210px; bottom: -230px; border-radius: 50%; background: rgba(98, 211, 205, 0.08); filter: blur(8px); pointer-events: none; }
+.auth-hero::after { content: ""; position: absolute; width: 250px; height: 250px; left: -150px; top: -155px; border: 1px solid rgba(168, 239, 234, 0.16); border-radius: 50%; box-shadow: 0 0 0 18px rgba(168, 239, 234, 0.025), 0 0 0 42px rgba(168, 239, 234, 0.018); background: radial-gradient(circle, rgba(98, 211, 205, 0.11), transparent 68%); pointer-events: none; }
+.auth-hero > :not(.auth-floaters) { position: relative; z-index: 1; }
+.auth-floaters { position: absolute; inset: 0; pointer-events: none; }
+.auth-floater { position: absolute; display: grid; place-items: center; color: #a8efea; border: 1px solid transparent; background: linear-gradient(145deg, rgba(183, 240, 236, 0.12), rgba(76, 158, 162, 0.07) 58%, rgba(20, 54, 65, 0.14)) padding-box, linear-gradient(135deg, rgba(241, 255, 255, 0.34), rgba(145, 226, 220, 0.19) 38%, rgba(225, 255, 252, 0.09) 68%, rgba(109, 186, 185, 0.24)) border-box; box-shadow: 0 12px 30px rgba(3, 20, 28, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(112, 213, 208, 0.07); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.floater-lock { --tilt: 6deg; width: 68px; height: 68px; right: 9%; top: 12%; border-radius: 22px; box-shadow: 0 16px 38px rgba(3, 20, 28, 0.24), 0 0 28px rgba(98, 211, 205, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.16); animation: float-gentle 6.2s ease-in-out infinite; }
+.floater-shield { --tilt: -7deg; width: 54px; height: 54px; right: 23%; top: 31%; border-radius: 18px; animation: float-gentle 6.8s ease-in-out -2.1s infinite; }
+.floater-layers { --tilt: -5deg; width: 48px; height: 48px; right: 9%; bottom: 14%; border-radius: 16px; animation: float-gentle 7.2s ease-in-out -4s infinite; }
+.floater-key { --tilt: 0deg; width: 52px; height: 34px; left: 18%; bottom: 15%; border-radius: 12px; font: 700 0.68rem var(--font-mono); letter-spacing: 0.08em; color: rgba(207, 246, 243, 0.75); animation: float-gentle 6.6s ease-in-out -1.2s infinite; }
+@keyframes float-gentle { 0%, 100% { transform: translate3d(0, 0, 0) rotate(var(--tilt, 0deg)); } 50% { transform: translate3d(0, -8px, 0) rotate(calc(var(--tilt, 0deg) + 1.5deg)); } }
 .auth-hero h1 { color: #fff; font-size: clamp(2rem, 3.4vw, 3rem); max-width: 17ch; line-height: 1.06; letter-spacing: -0.035em; }
 .auth-segs { margin-top: 2rem; padding: 1.15rem 1.25rem; display: grid; gap: 0.8rem; border-radius: 18px; background: var(--vault); border: 1px solid color-mix(in srgb, var(--seal) 28%, var(--vault-line)); box-shadow: var(--sh-3); max-width: 560px; overflow: hidden; }
 .auth-segs .segs { gap: 4px; }
@@ -475,7 +485,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
 .auth-points li { display: flex; align-items: flex-start; gap: 0.6rem; line-height: 1.35; }
 .auth-points .icon { color: #62d3cd; margin-top: 1px; }
 .auth-main { display: grid; place-items: center; padding: 2rem; }
-.auth-form { width: min(420px, 100%); display: grid; gap: 1.05rem; padding: 2rem; border-radius: 22px; background: var(--panel); border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); box-shadow: var(--sh-3); }
+.auth-form { width: min(420px, 100%); display: grid; gap: 1.05rem; padding: 2rem; border-radius: 22px; background: linear-gradient(var(--panel), var(--panel)) padding-box, linear-gradient(135deg, rgba(220, 245, 243, 0.3), color-mix(in srgb, var(--accent) 18%, var(--line)) 48%, rgba(225, 255, 252, 0.08)) border-box; border: 1px solid transparent; box-shadow: var(--sh-3); }
 .auth-form h2 { font-size: 1.65rem; letter-spacing: -0.03em; }
 .field { display: grid; gap: 0.4rem; font-size: 0.88rem; font-weight: 500; }
 .field small { color: var(--muted); font-weight: 400; }
@@ -532,6 +542,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
   .steps li:nth-child(2)::after { display: none; }
   .auth { grid-template-columns: 1fr; }
   .auth-hero { padding: 1.5rem; gap: 1.2rem; border-right: 0; }
+  .auth-floaters { display: none; }
   .auth-hero h1 { font-size: 1.9rem; }
   .auth-segs { margin-top: 1.2rem; padding: 1rem; }
   .auth-points { display: none; }
