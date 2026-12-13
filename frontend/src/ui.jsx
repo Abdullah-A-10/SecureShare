@@ -34,10 +34,6 @@ const PATHS = {
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
   plus: "M12 5v14M5 12h14",
   user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
-  layers: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5",
-  verified: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5",
-  inbox: "M3 13h5l1.5 3h5l1.5-3h5M5.5 5h13L21 13v6H3v-6z",
-  doc: "M6 2h8l5 5v15H6zM14 2v5h5M9 13h6M9 17h6",
 };
 
 export function Icon({ name, size = 18, className = "" }) {
@@ -59,28 +55,20 @@ export function Icon({ name, size = 18, className = "" }) {
   );
 }
 
-const S_RIBBON =
-  "M 27 3 H 13.5 C 8.2 3 4.5 6.4 4.5 11 C 4.5 15.6 8 18.8 12.6 18.8 H 16.4 L 13.2 14 C 11.7 12.2 12.5 10.6 14.6 10.6 H 19.2 C 23.8 10.6 27 7.6 27 3 Z";
-
-export function BrandMark({ size = 32 }) {
-  return (
-    <span className="brand-mark" aria-hidden="true">
-      <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
-        <path className="s-top" d={S_RIBBON} />
-        <path className="s-bot" d={S_RIBBON} transform="rotate(180 16 16)" />
-      </svg>
-    </span>
-  );
+// ---------- people ----------
+function hue(s) {
+  let h = 0;
+  for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return h;
 }
 
-// ---------- people ----------
 export function Avatar({ name, size = 28 }) {
   const n = name || "?";
   return (
     <span
       className="avatar"
       title={n}
-      style={{ width: size, height: size, fontSize: Math.max(10, size * 0.36) }}
+      style={{ width: size, height: size, fontSize: size * 0.4, background: `hsl(${hue(n)} 36% 40%)` }}
     >
       {n.slice(0, 2)}
     </span>
@@ -101,7 +89,7 @@ export function AvatarStack({ names, max = 3 }) {
 
 // ---------- the signature: a file as sealed 1 MB segments ----------
 // Mirrors the real storage format: each segment is sealed on its own, and the last one carries a stop flag.
-export function Segments({ size, count, max = 40, fill = false }) {
+export function Segments({ size, count, max = 40 }) {
   const n = count || Math.max(1, Math.ceil(size / 1048576));
   const cells = [];
   if (n <= max) {
@@ -112,7 +100,7 @@ export function Segments({ size, count, max = 40, fill = false }) {
     cells.push(<span key="last" className="seg last" style={{ "--i": max - 2 }} />);
   }
   return (
-    <div className={fill ? "segs fill" : "segs"} role="img" aria-label={`${n} encrypted segments`}>
+    <div className="segs" role="img" aria-label={`${n} encrypted segments`}>
       {cells}
     </div>
   );
@@ -156,72 +144,53 @@ export function Donut({ parts, center, sub }) {
   );
 }
 
-export function StackedBars({ days, title }) {
+export function StackedBars({ days }) {
   const [hover, setHover] = useState(null);
-  const W = 600;
-  const H = 196;
-  const left = 22;
-  const base = 172;
-  const top = 8;
-  const slot = (W - left) / days.length;
-  const bw = Math.min(slot * 0.55, 24);
+  const W = 560;
+  const H = 150;
+  const base = 128;
+  const top = 12;
+  const slot = W / days.length;
+  const bw = slot * 0.6;
   const max = Math.max(4, ...days.map((d) => d.upload + d.download + d.other));
   const scale = (v) => (v / max) * (base - top);
   const shown = days[hover ?? days.length - 1];
   return (
     <div className="bars">
-      <div className="chart-head">
-        <div className="card-head">
-          {title && <h2>{title}</h2>}
-          <div className="legend">
-            <span><i className="dot b-upload" />Uploads</span>
-            <span><i className="dot b-download" />Downloads</span>
-            <span><i className="dot b-other" />Other</span>
-            <span><i className="dot b-failed" />Failed</span>
-          </div>
-        </div>
-        <p className="bars-read" aria-live="polite">
-          <strong>{shown.full}:</strong> {shown.upload} uploaded · {shown.download} downloaded · {shown.other} other
+      <div className="bars-read" aria-live="polite">
+        <strong>{shown.full}</strong>
+        <span>
+          {shown.upload} uploaded · {shown.download} downloaded · {shown.other} other
           {shown.failed > 0 && <span className="bad-text"> · {shown.failed} failed</span>}
-        </p>
+        </span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Activity over the last 14 days" onMouseLeave={() => setHover(null)}>
         {[0.5, 1].map((f) => (
-          <line key={f} x1={left} x2={W} y1={base - (base - top) * f} y2={base - (base - top) * f} className="grid-line" />
+          <line key={f} x1="0" x2={W} y1={base - (base - top) * f} y2={base - (base - top) * f} className="grid-line" />
         ))}
-        <line x1={left} x2={W} y1={base} y2={base} className="axis-line" />
-        {[0, 0.5, 1].map((f) => (
-          <text key={f} x={left - 6} y={base - (base - top) * f + 3} textAnchor="end" className="axis-text">{Math.round(max * f)}</text>
-        ))}
+        <line x1="0" x2={W} y1={base} y2={base} className="axis-line" />
         {days.map((d, i) => {
-          const x = left + i * slot + (slot - bw) / 2;
+          const x = i * slot + (slot - bw) / 2;
           let y = base;
           const layers = [
             ["b-upload", d.upload],
             ["b-download", d.download],
             ["b-other", d.other],
           ];
-          const empty = !d.upload && !d.download && !d.other;
           return (
             <g key={d.key} className={hover === i ? "bar-day hot" : "bar-day"}>
-              {empty && <rect x={x} y={base - 4} width={bw} height="4" rx="2" className="b-empty" />}
               {layers.map(([cls, v]) => {
                 if (!v) return null;
                 const h = scale(v);
                 y -= h;
-                return <rect key={cls} x={x} y={y} width={bw} height={Math.max(h - 1, 1)} rx="3" className={cls} />;
+                return <rect key={cls} x={x} y={y} width={bw} height={Math.max(h - 1, 1)} rx="2" className={cls} />;
               })}
-              {d.failed > 0 && (
-                <>
-                  <circle cx={x + bw / 2} cy={(empty ? base - 4 : y) - 9} r="6" className="b-failed-ring" />
-                  <circle cx={x + bw / 2} cy={(empty ? base - 4 : y) - 9} r="4.5" className="b-failed" />
-                </>
-              )}
+              {d.failed > 0 && <circle cx={x + bw / 2} cy={y - 7} r="3.5" className="b-failed" />}
               {i % 2 === (days.length - 1) % 2 && (
-                <text x={x + bw / 2} y={H - 4} textAnchor="middle" className="axis-text">{d.short}</text>
+                <text x={x + bw / 2} y={H - 6} textAnchor="middle" className="axis-text">{d.short}</text>
               )}
               <rect
-                x={left + i * slot}
+                x={i * slot}
                 y="0"
                 width={slot}
                 height={H}
@@ -236,6 +205,12 @@ export function StackedBars({ days, title }) {
           );
         })}
       </svg>
+      <div className="legend">
+        <span><i className="dot b-upload" />Uploads</span>
+        <span><i className="dot b-download" />Downloads</span>
+        <span><i className="dot b-other" />Everything else</span>
+        <span><i className="dot b-failed" />Failed event</span>
+      </div>
     </div>
   );
 }

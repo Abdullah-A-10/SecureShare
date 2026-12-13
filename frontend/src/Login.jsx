@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as api from "./api.js";
-import { Icon, Segments, BrandMark } from "./ui.jsx";
+import { Icon, Segments } from "./ui.jsx";
 
 function strength(pw) {
   let s = 0;
@@ -38,93 +38,72 @@ export default function Login({ onLogin }) {
     }
   }
 
-  const isLogin = mode === "login";
-  function switchMode() {
-    setMode(isLogin ? "register" : "login");
-    setError("");
-  }
-
   return (
     <div className="auth">
-      <section className="auth-hero" aria-label="SecureShare security overview">
-        <div className="brand"><BrandMark size={36} />SecureShare</div>
-
-        <div className="auth-copy">
-          <div>
-            <h1>Private network file sharing, sealed by design.</h1>
-            <p>Every upload is split, encrypted on disk, and verified end-to-end in your browser.</p>
-          </div>
-          <div className="seal-card">
-            <Segments count={32} max={32} fill />
-            <div className="seal-foot">
-              <span className="mono-sm">32 MB file · 32 sealed segments</span>
-              <span className="mono-sm primary-text">100% verified</span>
-            </div>
+      <aside className="auth-hero">
+        <div className="brand"><span className="brand-mark">S</span>SecureShare</div>
+        <div>
+          <h1>Private network file sharing, sealed by design.</h1>
+          <div className="auth-segs" key="segs">
+            <Segments count={32} max={32} />
+            <span>32 MB file · 32 sealed segments</span>
           </div>
         </div>
-
         <ul className="auth-points">
-          <li><span className="pt-icon"><Icon name="layers" size={16} /></span>Split into 1 MB tamper-evident chunks</li>
-          <li><span className="pt-icon"><Icon name="lock" size={16} /></span>AES-256-GCM segment encryption</li>
-          <li><span className="pt-icon"><Icon name="verified" size={16} /></span>SHA-256 integrity verification</li>
-          <li><span className="pt-icon"><Icon name="activity" size={16} /></span>Full activity audit logs</li>
+          <li><Icon name="layers" size={16} />Split into 1 MB tamper-evident chunks</li>
+          <li><Icon name="lock" size={16} />AES-256-GCM segment encryption</li>
+          <li><Icon name="shield" size={16} />SHA-256 integrity verification</li>
+          <li><Icon name="activity" size={16} />Full activity audit logs</li>
         </ul>
-      </section>
+      </aside>
 
-      <main className="auth-main">
+      <div className="auth-main">
         <form className="auth-form" onSubmit={submit}>
-          <header>
-            <h2>{isLogin ? "Sign in" : "Create your account"}</h2>
-            <p>{isLogin ? "Welcome back. Your files are where you left them." : "It takes a minute. You can share your first file right after."}</p>
-          </header>
+          <h2>{mode === "login" ? "Sign in" : "Create your account"}</h2>
+          <p className="muted">{mode === "login" ? "Welcome back. Your files are where you left them." : "It takes a minute. You can share your first file right after."}</p>
 
-          <div className="auth-fields">
+          <label className="field">
+            <span>Username</span>
+            <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required minLength={3} maxLength={32} autoComplete="username" />
+            {mode === "register" && <small>Letters, numbers, dot, dash and underscore. 3 to 32 characters.</small>}
+          </label>
+
+          {mode === "register" && (
             <label className="field">
-              <span>Username</span>
-              <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required minLength={3} maxLength={32} autoComplete="username" />
-              {!isLogin && <small>Letters, numbers, dot, dash and underscore. 3 to 32 characters.</small>}
+              <span>Email</span>
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
             </label>
+          )}
 
-            {!isLogin && (
-              <label className="field">
-                <span>Email</span>
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
-              </label>
-            )}
+          <label className="field">
+            <span>Password</span>
+            <div className="pw">
+              <input type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} required minLength={mode === "register" ? 8 : 1} autoComplete={mode === "register" ? "new-password" : "current-password"} />
+              <button type="button" className="pw-eye" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"}>
+                <Icon name={show ? "eyeoff" : "eye"} size={18} />
+              </button>
+            </div>
+          </label>
 
-            <label className="field">
-              <span>Password</span>
-              <div className="pw">
-                <input type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} required minLength={isLogin ? 1 : 8} autoComplete={isLogin ? "current-password" : "new-password"} />
-                <button type="button" className="pw-eye" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"}>
-                  <Icon name={show ? "eyeoff" : "eye"} size={18} />
-                </button>
+          {mode === "register" && (
+            <div className="meter" aria-live="polite">
+              <div className="meter-bars">
+                {[1, 2, 3, 4].map((i) => <i key={i} className={i <= score ? `on s${score}` : ""} />)}
               </div>
-            </label>
+              <span>{password.length < 8 ? "Use at least 8 characters" : STRENGTH_LABEL[score]}</span>
+            </div>
+          )}
 
-            {!isLogin && (
-              <div className="meter" aria-live="polite">
-                <div className="meter-bars">
-                  {[1, 2, 3, 4].map((i) => <i key={i} className={i <= score ? `on s${score}` : ""} />)}
-                </div>
-                <span>{password.length < 8 ? "Use at least 8 characters" : STRENGTH_LABEL[score]}</span>
-              </div>
-            )}
+          {error && <div className="form-error" role="alert"><Icon name="alert" size={16} />{error}</div>}
 
-            {error && <div className="form-error" role="alert"><Icon name="alert" size={16} />{error}</div>}
-
-            <button className="btn primary wide" disabled={busy}>
-              {busy ? "Please wait…" : isLogin ? "Sign in" : "Create account"}
-            </button>
-          </div>
-
-          <footer className="auth-foot">
-            <button type="button" className="link-btn" onClick={switchMode}>
-              {isLogin ? "New here? Create an account" : "Already registered? Sign in"}
-            </button>
-          </footer>
+          <button className="btn primary wide" disabled={busy}>
+            {busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}
+          </button>
+          <button type="button" className="btn ghost wide" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>
+            {mode === "login" ? "New here? Create an account" : "Already registered? Sign in"}
+          </button>
         </form>
-      </main>
+      </div>
     </div>
   );
 }

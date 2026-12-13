@@ -73,7 +73,7 @@ export default function Activity({ me }) {
           <p>{everyone ? "Everything every user has done, newest first." : "Your sign-ins, uploads, downloads and shares, newest first."}</p>
         </div>
         {isAdmin && (
-          <label className="check-row check-box">
+          <label className="check-row">
             <input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} />
             Show all users
           </label>
@@ -82,65 +82,52 @@ export default function Activity({ me }) {
 
       {error && <div className="form-error" role="alert"><Icon name="alert" size={16} />{error}</div>}
 
-      <section aria-label="Activity filters" className="card filters">
-        <div className="filters-top">
-          <div className="search">
-            <Icon name="search" size={18} />
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search activity" aria-label="Search activity" />
-          </div>
-          <label className={onlyFailed ? "chip square active bad" : "chip square"}>
-            <input type="checkbox" checked={onlyFailed} onChange={(e) => setOnlyFailed(e.target.checked)} hidden />
-            <Icon name="alert" size={16} />Failed only<em>{failedCount}</em>
-          </label>
+      <div className="toolbar">
+        <div className="search">
+          <Icon name="search" size={16} />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search activity" aria-label="Search activity" />
         </div>
+        <label className={onlyFailed ? "chip active bad" : "chip"}>
+          <input type="checkbox" checked={onlyFailed} onChange={(e) => setOnlyFailed(e.target.checked)} hidden />
+          <Icon name="alert" size={14} />Failed only<em>{failedCount}</em>
+        </label>
+      </div>
 
-        <div className="chips" role="group" aria-label="Filter by action">
-          <button type="button" className={action === "all" ? "chip active" : "chip"} onClick={() => setAction("all")}>Everything<em>{rows.length}</em></button>
-          {Object.keys(ACTION_LABEL).filter((a) => counts[a]).map((a) => (
-            <button key={a} type="button" className={action === a ? "chip active" : "chip"} onClick={() => setAction(action === a ? "all" : a)}>
-              <Icon name={ACTION_ICON[a]} size={15} />{ACTION_LABEL[a]}<em>{counts[a]}</em>
-            </button>
-          ))}
-        </div>
-      </section>
+      <div className="chips" role="group" aria-label="Filter by action">
+        <button className={action === "all" ? "chip active" : "chip"} onClick={() => setAction("all")}>Everything<em>{rows.length}</em></button>
+        {Object.keys(ACTION_LABEL).filter((a) => counts[a]).map((a) => (
+          <button key={a} className={action === a ? "chip active" : "chip"} onClick={() => setAction(action === a ? "all" : a)}>
+            <Icon name={ACTION_ICON[a]} size={14} />{ACTION_LABEL[a]}<em>{counts[a]}</em>
+          </button>
+        ))}
+      </div>
 
       {loading ? (
-        <div className="card"><div className="skel" style={{ height: 200 }} /></div>
+        <div className="panel"><div className="skel" style={{ height: 200 }} /></div>
       ) : groups.length === 0 ? (
-        <div className="card">
-          <div className="well">
-            <EmptyState icon="activity" title={rows.length ? "No events match" : "No activity yet"} text={rows.length ? "Clear a filter to see more." : "Sign-ins, uploads and shares will be recorded here."} />
-          </div>
-        </div>
+        <div className="panel"><EmptyState icon="activity" title={rows.length ? "No events match" : "No activity yet"} text={rows.length ? "Clear a filter to see more." : "Sign-ins, uploads and shares will be recorded here."} /></div>
       ) : (
         groups.map((g) => (
-          <article key={g.key} className="card flush">
-            <header className="card-bar tinted">
-              <h2>{g.label}</h2>
-              <span className="mono-sm muted">{g.items.length} {g.items.length === 1 ? "event" : "events"}</span>
-            </header>
-            <ul className="rows hover">
+          <section key={g.key} className="day">
+            <h2>{g.label}<span>{g.items.length} {g.items.length === 1 ? "event" : "events"}</span></h2>
+            <ul className="timeline">
               {g.items.map((r) => (
                 <li key={r.id} className={r.status === "success" ? "" : "failed"}>
-                  <span className={r.status === "success" && r.action === "register" ? "tl-icon good" : "tl-icon"}>
-                    <Icon name={ACTION_ICON[r.action] || "activity"} size={18} />
-                  </span>
-                  <div className="row-main">
-                    <strong className="row-title">
-                      <span className="t">
-                        {everyone && r.who && <span className="tl-who">{r.who} </span>}
-                        {ACTION_LABEL[r.action] || r.action}
-                        {r.fname && <span className="row-file"> {r.fname}</span>}
-                      </span>
+                  <span className="tl-icon"><Icon name={ACTION_ICON[r.action] || "activity"} size={15} /></span>
+                  <div className="tl-main">
+                    <strong>
+                      {everyone && r.who && <span className="tl-who">{r.who} </span>}
+                      {ACTION_LABEL[r.action] || r.action}
+                      {r.fname && <> <em>{r.fname}</em></>}
                       {r.status !== "success" && <span className="pill bad">Failed</span>}
                     </strong>
-                    {r.detail && <span className="mono-sm">{prettyDetail(r.detail)}</span>}
+                    {r.detail && <span className="muted small-text">{prettyDetail(r.detail)}</span>}
                   </div>
-                  <time className="row-time" title={r.d.toLocaleString()}>{r.d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time>
+                  <time className="muted small-text" title={r.d.toLocaleString()}>{r.d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time>
                 </li>
               ))}
             </ul>
-          </article>
+          </section>
         ))
       )}
     </div>

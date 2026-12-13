@@ -215,7 +215,7 @@ export default function Files({ me }) {
           <h1>Files</h1>
           <p>Upload, share and download. Everything is encrypted on the server.</p>
         </div>
-        <button className="btn primary" onClick={() => inputRef.current.click()}><Icon name="upload" size={18} />Upload files</button>
+        <button className="btn primary" onClick={() => inputRef.current.click()}><Icon name="upload" size={16} />Upload files</button>
         <input ref={inputRef} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
       </header>
 
@@ -227,52 +227,43 @@ export default function Files({ me }) {
         </div>
       )}
 
-      <section aria-label="File filters" className="card tight controlbar">
-        <div className="cb-left">
-          <div className="search">
-            <Icon name="search" size={18} />
-            <input ref={searchRef} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by file or owner" aria-label="Search by file or owner" onKeyDown={(e) => e.key === "Escape" && (setQuery(""), e.target.blur())} />
-            <kbd>/</kbd>
-          </div>
-          <div className="segctl" role="tablist" aria-label="Ownership filter">
-            {[["all", "All"], ["mine", "Mine"], ["shared", "Shared with me"]].map(([k, label]) => (
-              <button key={k} type="button" role="tab" aria-selected={filter === k} className={filter === k ? "active" : ""} onClick={() => setFilter(k)}>
-                {label}<em>{counts[k]}</em>
-              </button>
-            ))}
-          </div>
+      <div className="toolbar">
+        <div className="search">
+          <Icon name="search" size={16} />
+          <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by file or owner" aria-label="Search files" onKeyDown={(e) => e.key === "Escape" && (setQuery(""), e.target.blur())} />
+          <kbd>/</kbd>
         </div>
-        <div>
-          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort files">
-            <option value="new">Newest first</option>
-            <option value="old">Oldest first</option>
-            <option value="size">Largest first</option>
-            <option value="name">Name A–Z</option>
-          </select>
-          <div className="segctl icons" aria-label="Layout">
-            <button type="button" className={view === "list" ? "active" : ""} onClick={() => chooseView("list")} aria-label="List view" title="List view"><Icon name="list" size={18} /></button>
-            <button type="button" className={view === "grid" ? "active" : ""} onClick={() => chooseView("grid")} aria-label="Grid view" title="Grid view"><Icon name="grid" size={18} /></button>
-          </div>
+        <div className="segctl" role="tablist" aria-label="Filter">
+          {[["all", "All"], ["mine", "Mine"], ["shared", "Shared with me"]].map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={filter === k} className={filter === k ? "active" : ""} onClick={() => setFilter(k)}>
+              {label}<em>{counts[k]}</em>
+            </button>
+          ))}
         </div>
-      </section>
+        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort files">
+          <option value="new">Newest first</option>
+          <option value="old">Oldest first</option>
+          <option value="name">Name</option>
+          <option value="size">Largest first</option>
+        </select>
+        <div className="segctl icons" aria-label="Layout">
+          <button className={view === "list" ? "active" : ""} onClick={() => chooseView("list")} aria-label="List view" title="List view"><Icon name="list" size={16} /></button>
+          <button className={view === "grid" ? "active" : ""} onClick={() => chooseView("grid")} aria-label="Grid view" title="Grid view"><Icon name="grid" size={16} /></button>
+        </div>
+      </div>
 
       {loading ? (
-        <div className="card list">{[0, 1, 2, 3].map((i) => <div key={i} className="skel" style={{ height: 52, margin: 8 }} />)}</div>
+        <div className="panel list">{[0, 1, 2, 3].map((i) => <div key={i} className="skel" style={{ height: 52, margin: 8 }} />)}</div>
       ) : visible.length === 0 ? (
-        <article className="card">
+        <div className="panel">
           {files.length === 0 ? (
-            <div className="well dropzone">
-              <EmptyState icon="upload" title="No files yet" text="Drop files anywhere on this page, or choose them from your computer." action={<button className="btn primary" onClick={() => inputRef.current.click()}>Choose files</button>} />
-              <span className="mono-sm dropzone-note">1 MB AES-256-GCM chunks · SHA-256 verified on download</span>
-            </div>
+            <EmptyState icon="upload" title="No files yet" text="Drop files anywhere on this page, or choose them from your computer." action={<button className="btn primary small" onClick={() => inputRef.current.click()}>Choose files</button>} />
           ) : (
-            <div className="well">
-              <EmptyState icon="search" title="Nothing matches" text="Try a different search or switch the filter back to All." action={<button className="btn small" onClick={() => { setQuery(""); setFilter("all"); }}>Clear filters</button>} />
-            </div>
+            <EmptyState icon="search" title="Nothing matches" text="Try a different search or switch the filter back to All." action={<button className="btn small" onClick={() => { setQuery(""); setFilter("all"); }}>Clear filters</button>} />
           )}
-        </article>
+        </div>
       ) : view === "list" ? (
-        <div className="card list" role="list">
+        <div className="panel list" role="list">
           <div className="list-head" aria-hidden="true"><span>Name</span><span>Size</span><span>Owner</span><span>Added</span><span>Shared with</span><span /></div>
           {visible.map((f) => {
             const k = KINDS[fileKind(f.original_name)];
@@ -280,9 +271,9 @@ export default function Files({ me }) {
             return (
               <div key={f.id} role="listitem" className={openId === f.id ? "frow open" : "frow"} tabIndex={0} onClick={() => setOpenId(f.id)} onKeyDown={(e) => e.key === "Enter" && setOpenId(f.id)}>
                 <span className="fname"><span className="ficon" style={{ "--c": k.color }}><Icon name={k.icon} size={18} /></span><b>{f.original_name}</b></span>
-                <span className="mono-sm muted">{fmtSize(f.size)}</span>
-                <span className="owner"><Avatar name={f.owner_username} size={24} />{mine ? "you" : f.owner_username}</span>
-                <span className="mono-sm muted" title={fmtDate(f.created_at)}>{timeAgo(f.created_at)}</span>
+                <span className="muted">{fmtSize(f.size)}</span>
+                <span className="owner"><Avatar name={f.owner_username} size={22} />{mine ? "you" : f.owner_username}</span>
+                <span className="muted" title={fmtDate(f.created_at)}>{timeAgo(f.created_at)}</span>
                 <span>{mine ? <AvatarStack names={sharesFor(f.id).map((s) => s.shared_with_username)} /> : <span className="muted small-text">Shared with you</span>}</span>
                 <span className="ractions">{rowActions(f)}</span>
               </div>
@@ -298,9 +289,9 @@ export default function Files({ me }) {
               <div key={f.id} className="fcard" tabIndex={0} onClick={() => setOpenId(f.id)} onKeyDown={(e) => e.key === "Enter" && setOpenId(f.id)}>
                 <span className="ficon big" style={{ "--c": k.color }}><Icon name={k.icon} size={26} /></span>
                 <b title={f.original_name}>{f.original_name}</b>
-                <span className="mono-sm muted">{fmtSize(f.size)} · {timeAgo(f.created_at)}</span>
+                <span className="muted small-text">{fmtSize(f.size)} · {timeAgo(f.created_at)}</span>
                 <div className="fcard-foot">
-                  {mine ? <AvatarStack names={sharesFor(f.id).map((s) => s.shared_with_username)} /> : <span className="owner"><Avatar name={f.owner_username} size={24} />{f.owner_username}</span>}
+                  {mine ? <AvatarStack names={sharesFor(f.id).map((s) => s.shared_with_username)} /> : <span className="owner"><Avatar name={f.owner_username} size={22} />{f.owner_username}</span>}
                   <span className="ractions">{rowActions(f)}</span>
                 </div>
               </div>

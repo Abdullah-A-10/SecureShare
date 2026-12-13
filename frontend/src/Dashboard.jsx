@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as api from "./api.js";
 import { fmtSize, timeAgo, dayKey, fileKind, KINDS, ACTION_LABEL, ACTION_ICON, parseDate, failedLabel } from "./util.js";
-import { Icon, Donut, StackedBars, EmptyState } from "./ui.jsx";
+import { Icon, Segments, Donut, StackedBars, EmptyState } from "./ui.jsx";
 
 function greeting() {
   const h = new Date().getHours();
@@ -76,118 +76,80 @@ export default function Dashboard({ me, go }) {
     );
 
   const checks = [
-    { ok: true, title: "Files are encrypted on disk", text: "AES-256-GCM, sealed in 1 MB segments", mono: true, state: "Active" },
+    { ok: true, title: "Files are encrypted on disk", text: "AES-256-GCM, sealed in 1 MB segments" },
     secure
-      ? { ok: true, title: "Connection is encrypted", text: "You're on HTTPS", state: "HTTPS" }
-      : { ok: false, title: "Connection is not encrypted", text: "Fine for development. Open the HTTPS address on a shared network.", state: "HTTP" },
+      ? { ok: true, title: "Connection is encrypted", text: "You're on HTTPS" }
+      : { ok: false, title: "Connection is not encrypted", text: "Fine for development. Open the HTTPS address on a shared network." },
     api.canHash()
-      ? { ok: true, title: "Downloads are checked", text: "Your browser verifies each file's SHA-256", mono: true, state: "Active" }
-      : { ok: false, title: "Downloads can't be checked here", text: "Browsers only hash on HTTPS or localhost", state: "Off" },
+      ? { ok: true, title: "Downloads are checked", text: "Your browser verifies each file's SHA-256" }
+      : { ok: false, title: "Downloads can't be checked here", text: "Browsers only hash on HTTPS or localhost" },
     minsLeft === null
-      ? { ok: true, title: "Session active", text: "", state: "Active" }
-      : { ok: minsLeft > 10, title: minsLeft === 0 ? "Session has expired" : `Session ends in ${minsLeft} min`, text: minsLeft > 10 ? "You'll be asked to sign in again after that" : "Save your work. You'll be signed out soon", state: `${minsLeft}m`, stateMono: true },
+      ? { ok: true, title: "Session active", text: "" }
+      : { ok: minsLeft > 10, title: minsLeft === 0 ? "Session has expired" : `Session ends in ${minsLeft} min`, text: minsLeft > 10 ? "You'll be asked to sign in again after that" : "Save your work. You'll be signed out soon" },
     view.failed === 0
-      ? { ok: true, title: "No failed events", text: "Nothing went wrong in the last 14 days", state: "Clear" }
-      : { ok: false, title: `${view.failed} failed ${view.failed === 1 ? "event" : "events"}`, text: "Check the Activity tab for details", state: "Review" },
+      ? { ok: true, title: "No failed events", text: "Nothing went wrong in the last 14 days" }
+      : { ok: false, title: `${view.failed} failed ${view.failed === 1 ? "event" : "events"}`, text: "Check the Activity tab for details" },
   ];
   const passing = checks.filter((c) => c.ok).length;
   const recent = data.transfers.slice(0, 6);
   const names = Object.fromEntries(data.files.map((f) => [f.id, f.original_name]));
   const nothing = data.files.length === 0;
-  const SLOTS = 32;
-  const lit = Math.min(view.segments, SLOTS);
-
-  const kpis = [
-    ["Files you own", view.owned.length, "doc", ""],
-    ["Stored, encrypted", fmtSize(view.storage), "lock", ""],
-    ["Shared with others", view.sharedOut, "share", "alt"],
-    ["Shared with you", view.incoming.length, "inbox", "alt"],
-  ];
 
   return (
     <div className="page">
       <header className="page-head">
         <div>
           <h1>{greeting()}, {me.username}</h1>
-          <p>{nothing ? "Your vault is empty. Upload a file to seal it into 1 MB encrypted segments." : "Here's what's happening in your vault."}</p>
+          <p>{nothing ? "Your vault is empty. Upload a file to see it sealed." : "Here's what's happening in your vault."}</p>
         </div>
-        <button className="btn primary" onClick={() => go("files")}><Icon name="upload" size={18} />Upload files</button>
+        <button className="btn primary" onClick={() => go("files")}><Icon name="upload" size={16} />Upload files</button>
       </header>
 
-      <section className="kpis" aria-label="Vault summary">
-        {kpis.map(([label, value, icon, tone]) => (
-          <article key={label} className="kpi">
-            <div className="kpi-top">
-              <span className="kpi-label">{label}</span>
-              <span className={tone ? `tile ${tone}` : "tile"}><Icon name={icon} size={18} /></span>
-            </div>
-            <span className="kpi-value">{value}</span>
-          </article>
-        ))}
+      <section className="panel hero">
+        <div className="hero-stats">
+          <div className="stat"><b>{view.owned.length}</b><span>files you own</span></div>
+          <div className="stat"><b>{fmtSize(view.storage)}</b><span>stored, encrypted</span></div>
+          <div className="stat"><b>{view.sharedOut}</b><span>shared with others</span></div>
+          <div className="stat"><b>{view.incoming.length}</b><span>shared with you</span></div>
+        </div>
+        <div className="hero-chart">
+          <h2>Activity in the last 14 days</h2>
+          <StackedBars days={view.days} />
+        </div>
+        <div className="hero-segs">
+          <div>
+            <h2>Your vault, sealed</h2>
+            <p className="muted">{view.segments === 0 ? "Segments appear here as you upload." : `${view.segments} ${view.segments === 1 ? "segment" : "segments"} across ${view.owned.length} ${view.owned.length === 1 ? "file" : "files"}. Each one is encrypted and authenticated on its own.`}</p>
+          </div>
+          {view.segments > 0 && <Segments count={view.segments} max={60} />}
+        </div>
       </section>
 
-      <section className="bento">
-        <article className="card span-8">
-          <StackedBars days={view.days} title="Activity in the last 14 days" />
-        </article>
-
-        <article className="card span-4" style={{ justifyContent: "space-between" }}>
-          <div className="card-head" style={{ alignItems: "flex-start" }}>
-            <div>
-              <h2>Your vault, sealed</h2>
-              <p className="card-sub">
-                {view.segments === 0
-                  ? "Segments appear here as you upload."
-                  : `${view.segments} ${view.segments === 1 ? "segment" : "segments"} across ${view.owned.length} ${view.owned.length === 1 ? "file" : "files"}, each authenticated on its own.`}
-              </p>
-            </div>
-            <span className="tile acc"><Icon name="shield" size={18} /></span>
-          </div>
-          <div className="vault-well">
-            <div className="vault-grid" role="img" aria-label={`${SLOTS} vault segment slots, ${lit} active`}>
-              {Array.from({ length: SLOTS }, (_, i) => (
-                <span key={i} className={i < lit ? (i === lit - 1 ? "vault-cell on last" : "vault-cell on") : "vault-cell"} style={i < lit ? { "--i": i } : undefined} />
-              ))}
-            </div>
-            <div className="vault-foot">
-              <span className="mono-sm muted">{view.segments > SLOTS ? `${view.segments} sealed` : `${lit} / ${SLOTS} sealed`}</span>
-              <span className="mono-sm primary-text">AES-256-GCM</span>
-            </div>
-          </div>
-        </article>
-      </section>
-
-      <section className="bento">
-        <article className="card span-7">
-          <div className="card-head">
+      <div className="cols">
+        <section className="panel">
+          <div className="panel-head">
             <h2>Security checks</h2>
-            <span className={passing === checks.length ? "pill ok" : "pill warn"} role="status">{passing} of {checks.length} passing</span>
+            <span className={passing === checks.length ? "pill ok" : "pill warn"}>{passing} of {checks.length} passing</span>
           </div>
           <ul className="checks">
             {checks.map((c) => (
               <li key={c.title} className={c.ok ? "ok" : "warn"}>
-                <span className="check-mark"><Icon name={c.ok ? "check" : "alert"} size={16} /></span>
+                <span className="check-mark"><Icon name={c.ok ? "check" : "alert"} size={14} /></span>
                 <div>
                   <strong>{c.title}</strong>
-                  {c.text && <span className={c.mono ? "mono-sm" : ""}>{c.text}</span>}
+                  {c.text && <span>{c.text}</span>}
                 </div>
-                <span className={c.stateMono ? "check-state mono-sm muted" : "check-state"}>{c.state}</span>
               </li>
             ))}
           </ul>
-        </article>
+        </section>
 
-        <article className="card span-5">
-          <div className="card-head">
-            <h2>Storage by type</h2>
-            <span className="mono-sm muted">{fmtSize(view.storage)} total</span>
-          </div>
+        <section className="panel">
+          <div className="panel-head"><h2>Storage by type</h2></div>
           {view.parts.length === 0 ? (
-            <div className="well grow" style={{ display: "grid", placeItems: "center" }}>
-              <EmptyState icon="upload" title="Nothing stored yet" text="Files you upload are grouped here by type." action={<button className="btn small" onClick={() => go("files")}>Go to files</button>} />
-            </div>
+            <EmptyState icon="upload" title="Nothing stored yet" text="Files you upload are grouped here by type." action={<button className="btn small" onClick={() => go("files")}>Go to files</button>} />
           ) : (
-            <div className="donut-wrap grow">
+            <div className="donut-wrap">
               <Donut parts={view.parts} center={fmtSize(view.storage)} sub="used" />
               <ul className="legend-list">
                 {view.parts.map((p) => (
@@ -196,31 +158,26 @@ export default function Dashboard({ me, go }) {
               </ul>
             </div>
           )}
-        </article>
-      </section>
+        </section>
+      </div>
 
-      <section className="card flush">
-        <div className="card-bar">
+      <section className="panel">
+        <div className="panel-head">
           <h2>Recent activity</h2>
           <button className="btn small ghost" onClick={() => go("activity")}>See all</button>
         </div>
         {recent.length === 0 ? (
           <EmptyState icon="activity" title="No activity yet" text="Uploads, downloads and shares will show up here." />
         ) : (
-          <ul className="rows compact hover">
+          <ul className="recent">
             {recent.map((t) => (
               <li key={t.id} className={t.status === "success" ? "" : "failed"}>
-                <span className="tl-icon"><Icon name={ACTION_ICON[t.action] || "activity"} size={16} /></span>
-                <span className="row-main">
-                  <span className="row-title">
-                    <span className="t">
-                      {t.status === "success" ? ACTION_LABEL[t.action] || t.action : failedLabel(t.action)}
-                      {t.file_id && names[t.file_id] && <span className="row-file"> {names[t.file_id]}</span>}
-                    </span>
-                    {t.status !== "success" && <span className="pill bad">Failed</span>}
-                  </span>
+                <span className="tl-icon"><Icon name={ACTION_ICON[t.action] || "activity"} size={15} /></span>
+                <span className="recent-main">
+                  {t.status === "success" ? ACTION_LABEL[t.action] || t.action : failedLabel(t.action)}
+                  {t.file_id && names[t.file_id] && <b> {names[t.file_id]}</b>}
                 </span>
-                <span className="row-time">{timeAgo(t.created_at)}</span>
+                <span className="muted">{timeAgo(t.created_at)}</span>
               </li>
             ))}
           </ul>
