@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🔐 SecureShare 2.0
+# 🔐 SecureShare 
 
 **Encrypted, resumable, audited file sharing for trusted LANs.**
 
@@ -13,6 +13,10 @@
 ![Tests](https://img.shields.io/badge/tests-23_passing_cases-brightgreen)
 
 *Upload once · Encrypt automatically · Share deliberately · Verify on download*
+
+<br>
+
+<img src="assets/image_765bc79b.jpg" alt="SecureShare overview: AES-256-GCM segment encryption, SHA-256 fingerprint verification, RBAC with live revocation, resumable chunked uploads and a full audit trail" width="900">
 
 </div>
 
@@ -102,6 +106,7 @@ Binding the index and final flag into the authenticated data means reordered, dr
 
 ```text
 SecureShare/
+├── assets/    image_765bc79b.jpg (README banner)
 ├── backend/   app/{routers,security,models,deps,audit,config}.py · tests/ · scripts/gen_certs.ps1
 └── frontend/  src/{api,Files,Dashboard,Activity,Admin,Login}.jsx
 ```

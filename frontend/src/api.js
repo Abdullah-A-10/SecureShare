@@ -1,4 +1,4 @@
-// All backend calls live here. Flat and simple on purpose.
+// All backend calls live here. 
 
 const BASE =
   import.meta.env.VITE_API_URL ||
