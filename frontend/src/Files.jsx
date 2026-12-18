@@ -287,8 +287,8 @@ export default function Files({ me }) {
             const k = KINDS[fileKind(f.original_name)];
             const mine = f.owner_id === me.id;
             return (
-              <div key={f.id} className="fcard" tabIndex={0} onClick={() => setOpenId(f.id)} onKeyDown={(e) => e.key === "Enter" && setOpenId(f.id)}>
-                <span className="ficon big" style={{ "--c": k.color }}><Icon name={k.icon} size={26} /></span>
+              <div key={f.id} className="fcard" style={{ "--c": k.color }} tabIndex={0} onClick={() => setOpenId(f.id)} onKeyDown={(e) => e.key === "Enter" && setOpenId(f.id)}>
+                <span className="ficon big"><Icon name={k.icon} size={26} /></span>
                 <b title={f.original_name}>{f.original_name}</b>
                 <span className="muted small-text">{fmtSize(f.size)} · {timeAgo(f.created_at)}</span>
                 <div className="fcard-foot">
@@ -378,6 +378,12 @@ function Drawer({ file, me, shares, transfers, progress, verified, onClose, onDo
   const [working, setWorking] = useState(false);
   const segs = Math.max(1, Math.ceil(file.size / 1048576));
   const downloading = typeof progress === "number";
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add("drawer-open");
+    return () => root.classList.remove("drawer-open");
+  }, []);
 
   useEffect(() => {
     const onKey = (e) => e.key === "Escape" && onClose();

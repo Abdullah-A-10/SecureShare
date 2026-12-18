@@ -352,8 +352,14 @@ const subs = new Set();
 const emit = () => subs.forEach((f) => f());
 
 function dismiss(id) {
-  toasts = toasts.filter((t) => t.id !== id);
+  const toast = toasts.find((t) => t.id === id);
+  if (!toast || toast.leaving) return;
+  toasts = toasts.map((t) => (t.id === id ? { ...t, leaving: true } : t));
   emit();
+  setTimeout(() => {
+    toasts = toasts.filter((t) => t.id !== id);
+    emit();
+  }, 180);
 }
 function push(type, text) {
   const id = nextId++;
@@ -374,7 +380,7 @@ export function Toaster() {
   return (
     <div className="toasts" role="status" aria-live="polite">
       {list.map((t) => (
-        <div key={t.id} className={"toast " + t.type}>
+        <div key={t.id} className={`toast ${t.type}${t.leaving ? " leaving" : ""}`}>
           <Icon name={t.type === "ok" ? "check" : "alert"} size={16} />
           <span>{t.text}</span>
           <button className="toast-x" onClick={() => dismiss(t.id)} aria-label="Dismiss"><Icon name="x" size={14} /></button>
