@@ -1,10 +1,30 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import inspect, text
 from app.config import settings
 from app.database import Base, engine
 from app.routers import auth, files, shares, transfers, admin
 
 Base.metadata.create_all(bind=engine)
+
+
+def _ensure_user_2fa_columns() -> None:
+    """Add mandatory 2FA columns to existing SQLite tables created before 2FA existed."""
+    cols = {c["name"] for c in inspect(engine).get_columns("users")}
+    stmts = []
+    if "totp_secret" not in cols:
+        stmts.append("ALTER TABLE users ADD COLUMN totp_secret TEXT")
+    if "totp_enabled" not in cols:
+        stmts.append("ALTER TABLE users ADD COLUMN totp_enabled BOOLEAN NOT NULL DEFAULT FALSE")
+    if "totp_last_step" not in cols:
+        stmts.append("ALTER TABLE users ADD COLUMN totp_last_step INTEGER")
+    if stmts:
+        with engine.begin() as conn:
+            for s in stmts:
+                conn.execute(text(s))
+
+
+_ensure_user_2fa_columns()
 
 app = FastAPI(title="SecureShare API", version="1.1.0")
 

@@ -69,6 +69,8 @@ export const register = (username, email, password) =>
   request("/auth/register", { method: "POST", json: { username, email, password } });
 export const login = (username, password) =>
   request("/auth/login", { method: "POST", json: { username, password } });
+export const login2fa = (tempToken, code) =>
+  request("/auth/login/2fa", { method: "POST", json: { temp_token: tempToken, code } });
 export const me = () => request("/auth/me");
 
 // ---------- files ----------

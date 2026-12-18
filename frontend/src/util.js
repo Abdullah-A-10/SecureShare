@@ -76,6 +76,7 @@ export function fileKind(name) {
 // ---------- audit log wording ----------
 export const ACTION_LABEL = {
   register: "Account created",
+  "2fa_setup": "2FA enrolled",
   login: "Signed in",
   upload: "Uploaded",
   download: "Downloaded",
@@ -87,6 +88,7 @@ export const ACTION_LABEL = {
 
 export const ACTION_ICON = {
   register: "plus",
+  "2fa_setup": "shield",
   login: "user",
   upload: "upload",
   download: "download",

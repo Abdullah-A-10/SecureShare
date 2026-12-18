@@ -21,6 +21,9 @@ class User(Base):
     password_hash = Column(String, nullable=False)
     role = Column(String, nullable=False, default="user")  # 'user' | 'admin'
     is_active = Column(Boolean, default=True)
+    totp_secret = Column(Text, nullable=True)
+    totp_enabled = Column(Boolean, default=False, nullable=False)
+    totp_last_step = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=now)
 
 

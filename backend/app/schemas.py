@@ -19,6 +19,20 @@ class TokenOut(BaseModel):
     token_type: str = "bearer"
 
 
+class LoginChallengeOut(BaseModel):
+    requires_2fa: bool = True
+    setup_required: bool
+    temp_token: str
+    secret: Optional[str] = None
+    otpauth_uri: Optional[str] = None
+    qr_data_url: Optional[str] = None
+
+
+class TwoFAVerifyIn(BaseModel):
+    temp_token: str = Field(min_length=10)
+    code: str = Field(pattern=r"^\d{6}$")
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -26,6 +40,7 @@ class UserOut(BaseModel):
     email: EmailStr
     role: str
     is_active: bool
+    totp_enabled: bool = False
     created_at: datetime
 
 

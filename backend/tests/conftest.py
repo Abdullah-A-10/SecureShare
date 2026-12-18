@@ -14,12 +14,16 @@ os.environ["CHUNK_SIZE_MB"] = "1"
 os.environ["MAX_FILE_SIZE_MB"] = "5"
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
+import time
+import pyotp
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
 from app.database import SessionLocal
 from app.models import User
 from app.routers import auth as auth_router
+
+USER_SECRETS = {}
 
 
 @pytest.fixture(scope="session")
@@ -37,7 +41,18 @@ def make_user(client, name, password="password123"):
     assert r.status_code in (201, 400), r.text
     r = client.post("/auth/login", json={"username": name, "password": password})
     assert r.status_code == 200, r.text
-    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+    challenge = r.json()
+    assert challenge["requires_2fa"] is True
+    if challenge.get("secret"):
+        USER_SECRETS[name] = challenge["secret"]
+    totp = pyotp.TOTP(USER_SECRETS[name])
+    code = totp.now()
+    r2 = client.post("/auth/login/2fa", json={"temp_token": challenge["temp_token"], "code": code})
+    if r2.status_code == 401 and "already used" in r2.text:
+        code = totp.at(int(time.time()) + 30)
+        r2 = client.post("/auth/login/2fa", json={"temp_token": challenge["temp_token"], "code": code})
+    assert r2.status_code == 200, r2.text
+    return {"Authorization": f"Bearer {r2.json()['access_token']}"}
 
 
 def promote(name):

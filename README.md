@@ -10,7 +10,8 @@
 ![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
 ![AES-256-GCM](https://img.shields.io/badge/AES--256--GCM-at_rest-2ea44f)
 ![Argon2id](https://img.shields.io/badge/Argon2id-passwords-2ea44f)
-![Tests](https://img.shields.io/badge/tests-23_passing_cases-brightgreen)
+![TOTP 2FA](https://img.shields.io/badge/TOTP_2FA-Google_Authenticator-2ea44f)
+![Tests](https://img.shields.io/badge/tests-25_passing_cases-brightgreen)
 
 *Upload once · Encrypt automatically · Share deliberately · Verify on download*
 
@@ -59,7 +60,8 @@ DOWNLOAD                                              │ decrypt + authenticate
 | Layer | Technology | Guarantee |
 |---|---|---|
 | Passwords | **Argon2id** + dummy verify for unknown users | Memory-hard hashing, no user-enumeration timing leak |
-| Sessions | **JWT** (HS256, 60 min) | Stateless auth, DB re-check on each call |
+| Two-factor auth | Mandatory **TOTP** (RFC 6238 / Google Authenticator) | AES-256-GCM encrypted secrets, replay & brute-force protection |
+| Sessions | **JWT** (HS256, 60 min, scoped `typ`) | Stateless auth, DB re-check on each call |
 | Brute force | Per-username throttle | 5 failures / 5 min |
 | Authorization | Owner / recipient / admin checks | Least privilege |
 | Integrity | **SHA-256** | Upload and download verification |
@@ -163,7 +165,7 @@ Web Crypto needs HTTPS or `localhost`; over plain LAN HTTP the browser skips fin
 
 | Area | Endpoints |
 |---|---|
-| **Auth** | `POST /auth/register` · `POST /auth/login` · `GET /auth/me` |
+| **Auth** | `POST /auth/register` · `POST /auth/login` · `POST /auth/login/2fa` · `GET /auth/me` |
 | **Files** | `GET /files` · `GET /files/{id}` · `DELETE /files/{id}` · `POST /files/upload` |
 | **Resumable** | `POST /files/upload/init` · `…/{session}/chunk` · `GET …/status` · `POST …/complete` · `DELETE …/{session}` |
 | **Sharing** | `POST /shares` · `GET /shares` · `DELETE /shares/{id}` |

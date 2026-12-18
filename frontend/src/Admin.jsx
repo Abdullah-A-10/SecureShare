@@ -120,6 +120,7 @@ export default function Admin({ me }) {
                     <strong>{u.username}{self && <span className="pill">You</span>}</strong>
                     <span className="muted small-text">{u.email} · joined {timeAgo(u.created_at)}</span>
                   </div>
+                  <span className={u.totp_enabled ? "pill ok" : "pill warn"}>{u.totp_enabled ? "2FA active" : "2FA pending"}</span>
                   <span className={u.role === "admin" ? "pill acc" : "pill"}>{u.role === "admin" ? "Admin" : "Member"}</span>
                   <label className="check-row" title={self ? "You can't disable your own account" : ""}>
                     <Toggle on={u.is_active} disabled={self} label={`${u.username} can sign in`} onChange={(on) => update(u, { is_active: on }, on ? null : { title: `Disable ${u.username}?`, body: "They are signed out immediately and can't sign in until you enable them again.", action: "Disable", danger: true })} />

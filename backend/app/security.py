@@ -1,10 +1,17 @@
+import base64
+import hmac
+import io
 import os
 import struct
+import time
 import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Iterator
 
 import jwt
+import pyotp
+import qrcode
+from qrcode.image.svg import SvgPathImage
 from argon2 import PasswordHasher
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -37,8 +44,20 @@ def create_access_token(subject: str, role: str) -> str:
     payload = {
         "sub": subject,
         "role": role,
+        "typ": "access",
         "iat": now,
         "exp": now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+    }
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def create_pending_2fa_token(subject: str) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": subject,
+        "typ": "2fa_pending",
+        "iat": now,
+        "exp": now + timedelta(minutes=5),
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
@@ -48,6 +67,68 @@ def decode_token(token: str) -> Optional[dict]:
         return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
     except jwt.PyJWTError:
         return None
+
+
+# ---------------- TOTP (Google Authenticator / RFC 6238) ----------------
+TOTP_ISSUER = "SecureShare"
+
+
+def _totp_aes() -> AESGCM:
+    subkey = hmac.new(_key(), b"secureshare-totp-secret-v1", hashlib.sha256).digest()
+    return AESGCM(subkey)
+
+
+def generate_totp_secret() -> str:
+    return pyotp.random_base32()
+
+
+def encrypt_totp_secret(secret: str, user_id: str) -> str:
+    nonce = os.urandom(12)
+    ct = _totp_aes().encrypt(nonce, secret.encode("utf-8"), f"totp:{user_id}".encode("utf-8"))
+    return base64.urlsafe_b64encode(nonce + ct).decode("ascii")
+
+
+def decrypt_totp_secret(token: str, user_id: str) -> Optional[str]:
+    try:
+        raw = base64.urlsafe_b64decode(token.encode("ascii"))
+        if len(raw) <= 12:
+            return None
+        pt = _totp_aes().decrypt(raw[:12], raw[12:], f"totp:{user_id}".encode("utf-8"))
+        return pt.decode("utf-8")
+    except Exception:
+        return None
+
+
+def totp_provisioning_uri(secret: str, account_name: str) -> str:
+    return pyotp.TOTP(secret).provisioning_uri(name=account_name, issuer_name=TOTP_ISSUER)
+
+
+def totp_qr_data_url(uri: str) -> str:
+    qr = qrcode.QRCode(border=2, box_size=8)
+    qr.add_data(uri)
+    qr.make(fit=True)
+    img = qr.make_image(image_factory=SvgPathImage)
+    buf = io.BytesIO()
+    img.save(buf)
+    return "data:image/svg+xml;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def verify_totp_code(secret: str, code: str, last_step: Optional[int] = None) -> tuple[Optional[int], bool]:
+    """Verify a 6-digit TOTP code (+/- 1 window for clock skew) and block replay. Returns (matched_step, is_replay)."""
+    cleaned = (code or "").strip()
+    if len(cleaned) != 6 or not cleaned.isdigit():
+        return None, False
+    totp = pyotp.TOTP(secret)
+    current_step = int(time.time()) // totp.interval
+    replayed = False
+    for offset in (0, -1, 1):
+        step = current_step + offset
+        if hmac.compare_digest(totp.at(step * totp.interval), cleaned):
+            if last_step is not None and step <= last_step:
+                replayed = True
+                continue
+            return step, False
+    return None, replayed
 
 
 # ---------------- Hashing ----------------

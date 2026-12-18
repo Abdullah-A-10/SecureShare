@@ -15,11 +15,11 @@ def get_current_user(
     if creds is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
     data = decode_token(creds.credentials)
-    if not data or "sub" not in data:
+    if not data or "sub" not in data or data.get("typ") != "access":
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
     # Role comes from the database, not the token, so demotions/disables apply immediately.
     user = db.query(User).filter(User.id == data["sub"], User.is_active == True).first()  # noqa: E712
-    if not user:
+    if not user or not user.totp_enabled:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found or disabled")
     return user
 

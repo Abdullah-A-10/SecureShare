@@ -499,6 +499,12 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
 .meter-bars i.on.s1 { background: var(--danger); }
 .meter-bars i.on.s2 { background: var(--amber); }
 .meter-bars i.on.s3, .meter-bars i.on.s4 { background: var(--accent); }
+.totp-setup { display: grid; gap: 0.75rem; justify-items: center; }
+.totp-qr { display: grid; place-items: center; padding: 0.75rem; border-radius: 16px; background: #ffffff; border: 1px solid var(--line-strong); box-shadow: var(--sh-1); }
+.totp-qr img { display: block; width: 168px; height: 168px; }
+.totp-key { width: 100%; }
+.totp-key code { font-size: 0.84rem; letter-spacing: 0.06em; font-weight: 600; color: var(--ink); }
+.otp-input { height: 48px !important; text-align: center; font: 600 1.4rem/1 var(--font-mono) !important; letter-spacing: 0.34em; padding-left: 1.1rem !important; font-variant-numeric: tabular-nums; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 1080px) {

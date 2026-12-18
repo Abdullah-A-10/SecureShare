@@ -1,9 +1,13 @@
 import hashlib
 import os
 import struct
+import time
+import pyotp
 import pytest
 from conftest import make_user, promote
 from app.config import settings
+from app.database import SessionLocal
+from app.models import User
 from app.security import encrypt_file, decrypt_stream, DecryptionError, safe_filename
 
 MB = 1024 * 1024
@@ -47,6 +51,77 @@ def test_unknown_user_login(client):
 def test_auth_required(client):
     assert client.get("/files").status_code == 401
     assert client.get("/files", headers={"Authorization": "Bearer garbage"}).status_code == 401
+
+
+def test_mandatory_2fa_enrollment_and_subsequent_login(client):
+    assert client.post("/auth/register", json={"username": "eve", "email": "eve@example.com", "password": "password123"}).status_code == 201
+
+    # First login returns setup QR + secret + pending token, never an access_token
+    r = client.post("/auth/login", json={"username": "eve", "password": "password123"})
+    assert r.status_code == 200
+    ch = r.json()
+    assert ch["requires_2fa"] is True and ch["setup_required"] is True
+    assert "access_token" not in ch
+    secret = ch["secret"]
+    assert secret and ch["otpauth_uri"].startswith("otpauth://totp/SecureShare:")
+    assert ch["qr_data_url"].startswith("data:image/svg+xml;base64,")
+
+    # Secret stored in SQLite is encrypted at rest, never plaintext Base32
+    db = SessionLocal()
+    u = db.query(User).filter(User.username == "eve").first()
+    stored_secret, enabled_before = u.totp_secret, u.totp_enabled
+    db.close()
+    assert stored_secret and secret not in stored_secret and enabled_before is False
+
+    # Pending 2FA token cannot bypass 2FA on protected endpoints
+    pending_headers = {"Authorization": f"Bearer {ch['temp_token']}"}
+    assert client.get("/auth/me", headers=pending_headers).status_code == 401
+    assert client.get("/files", headers=pending_headers).status_code == 401
+
+    # Wrong 6-digit code fails
+    totp = pyotp.TOTP(secret)
+    valid_code = totp.now()
+    wrong_code = "000000" if valid_code != "000000" else "111111"
+    assert client.post("/auth/login/2fa", json={"temp_token": ch["temp_token"], "code": wrong_code}).status_code == 401
+
+    # Valid 6-digit code activates 2FA and issues access_token
+    r_ok = client.post("/auth/login/2fa", json={"temp_token": ch["temp_token"], "code": valid_code})
+    assert r_ok.status_code == 200 and "access_token" in r_ok.json()
+    eve_headers = {"Authorization": f"Bearer {r_ok.json()['access_token']}"}
+    me = client.get("/auth/me", headers=eve_headers)
+    assert me.status_code == 200 and me.json()["totp_enabled"] is True
+    assert "totp_secret" not in me.text
+
+    # Replaying the exact same 30-second code is blocked
+    r_replay = client.post("/auth/login/2fa", json={"temp_token": ch["temp_token"], "code": valid_code})
+    assert r_replay.status_code == 401 and "already used" in r_replay.text
+
+    # Subsequent login never exposes secret or QR again
+    r2 = client.post("/auth/login", json={"username": "eve", "password": "password123"})
+    assert r2.status_code == 200
+    ch2 = r2.json()
+    assert ch2["requires_2fa"] is True and ch2["setup_required"] is False
+    assert ch2["secret"] is None and ch2["otpauth_uri"] is None and ch2["qr_data_url"] is None
+
+    next_code = totp.at(int(time.time()) + 30)
+    r2_ok = client.post("/auth/login/2fa", json={"temp_token": ch2["temp_token"], "code": next_code})
+    assert r2_ok.status_code == 200 and "access_token" in r2_ok.json()
+
+
+def test_2fa_code_brute_force_throttle_and_token_scope(client, alice):
+    assert client.post("/auth/register", json={"username": "frank", "email": "frank@example.com", "password": "password123"}).status_code == 201
+    ch = client.post("/auth/login", json={"username": "frank", "password": "password123"}).json()
+    valid_code = pyotp.TOTP(ch["secret"]).now()
+    wrong_code = "999999" if valid_code != "999999" else "888888"
+
+    # Full access tokens cannot be passed as temp_token to /auth/login/2fa
+    alice_token = alice["Authorization"].split(" ", 1)[1]
+    assert client.post("/auth/login/2fa", json={"temp_token": alice_token, "code": valid_code}).status_code == 401
+
+    for _ in range(5):
+        assert client.post("/auth/login/2fa", json={"temp_token": ch["temp_token"], "code": wrong_code}).status_code == 401
+    # Even the valid code is blocked while throttled
+    assert client.post("/auth/login/2fa", json={"temp_token": ch["temp_token"], "code": valid_code}).status_code == 429
 
 
 # ---------------- upload / download ----------------

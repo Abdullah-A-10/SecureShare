@@ -82,6 +82,7 @@ export default function Dashboard({ me, go }) {
 
   const checks = [
     { ok: true, title: "Files are encrypted on disk", text: "AES-256-GCM, sealed in 1 MB segments" },
+    { ok: !!me.totp_enabled, title: "Two-factor authentication active", text: "Verified with Google Authenticator (TOTP)" },
     secure
       ? { ok: true, title: "Connection is encrypted", text: "You're on HTTPS" }
       : { ok: false, title: "Connection is not encrypted", text: "Fine for development. Open the HTTPS address on a shared network." },
